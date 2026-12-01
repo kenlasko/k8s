@@ -1,6 +1,6 @@
 image:
   repository: louislam/uptime-kuma
-  tag: 2.5.12
+  tag: 2.5.13
   registry: docker.io
 priorityClassName: low-priority
 # securityContext:
