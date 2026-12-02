@@ -3,14 +3,14 @@ kind: Kustomization
 helmCharts:
 - name: intel-device-plugins-gpu
   repo: https://intel.github.io/helm-charts/
-  version: 0.37.1 # renovate: ignore=intel-device-plugins-gpu
+  version: 0.37.3
   releaseName: intel-device-plugins-gpu
   namespace: intel-gpu
   includeCRDs: true
   valuesFile: values-gpu.yaml
 - name: intel-device-plugins-operator
   repo: https://intel.github.io/helm-charts/
-  version: 0.37.1 # renovate: ignore=intel-device-plugins-operator
+  version: 0.37.3
   releaseName: intel-device-plugins-operator
   namespace: intel-gpu
   includeCRDs: true

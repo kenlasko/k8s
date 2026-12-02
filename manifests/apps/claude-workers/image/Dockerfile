@@ -3,9 +3,9 @@
 #   docker buildx build --platform linux/amd64 -t registry.laskonet.com/claude-worker:latest --push .
 FROM node:24-bookworm-slim
 
-ARG CLAUDE_CODE_VERSION=2.1.283
+ARG CLAUDE_CODE_VERSION=2.1.332
 ARG TRAIL_CODE_VERSION=0.23.0
-ARG KUBECTL_VERSION=v1.37.1
+ARG KUBECTL_VERSION=v1.37.2
 ARG HELM_VERSION=v4.3.0
 ARG KUSTOMIZE_VERSION=v5.8.1
 ARG YQ_VERSION=v4.53.6
