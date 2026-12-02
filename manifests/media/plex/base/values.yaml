@@ -5,6 +5,7 @@ image:
   repository: home-operations/plex
   tag: 1.43.6.11212
   registry: ghcr.io
+priorityClassName: high-priority
 securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: false
