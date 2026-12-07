@@ -1,6 +1,6 @@
 image:
   repository: adguard/adguardhome
-  tag: v1.0.1
+  tag: v1.0.2
   registry: docker.io
 priorityClassName: medium-priority
 securityContext:
