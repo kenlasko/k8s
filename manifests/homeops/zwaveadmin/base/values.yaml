@@ -1,6 +1,6 @@
 image:
   repository: zwavejs/zwave-js-ui
-  tag: 11.27.1
+  tag: 11.27.3
   registry: docker.io
 priorityClassName: high-priority
 securityContext:
