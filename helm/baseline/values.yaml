@@ -110,6 +110,7 @@ persistentVolume: {}
 # persistentVolume:
 #   type: ""  # Select either "nfs" or "longhorn"
 #   size: "1Gi"
+#   accessMode: ReadWriteOnce  # ReadWriteOnce (default) or ReadWriteMany; local-path must be ReadWriteOnce
 #   mountPath: "/config"
 #   name: ""  # Override the default name of the volume
 

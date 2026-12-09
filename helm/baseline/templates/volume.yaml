@@ -2,6 +2,13 @@
 {{- $name := coalesce .Values.nameOverride .Release.Name }}
 {{- $volname := coalesce .Values.persistentVolume.name .Values.nameOverride .Release.Name }}
 {{- $volsize := .Values.persistentVolume.size | default "1Gi" }}
+{{- $accessMode := .Values.persistentVolume.accessMode | default "ReadWriteOnce" }}
+{{- if not (has $accessMode (list "ReadWriteOnce" "ReadWriteMany")) }}
+{{- fail (printf "persistentVolume.accessMode must be ReadWriteOnce or ReadWriteMany, got %q" (toString $accessMode)) }}
+{{- end }}
+{{- if and (eq .Values.persistentVolume.type "local-path") (ne $accessMode "ReadWriteOnce") }}
+{{- fail "persistentVolume.accessMode must be ReadWriteOnce for local-path volumes" }}
+{{- end }}
 {{- if eq .Values.persistentVolume.type "longhorn" }}
 ---
 apiVersion: v1
@@ -14,7 +21,7 @@ spec:
     storage: {{ $volsize }}
   volumeMode: Filesystem
   accessModes:
-  - ReadWriteOnce
+  - {{ $accessMode }}
   persistentVolumeReclaimPolicy: Retain
   csi:
     driver: driver.longhorn.io
@@ -32,7 +39,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   accessModes:
-  - ReadWriteOnce
+  - {{ $accessMode }}
   storageClassName: longhorn
   resources:
     requests:
@@ -51,7 +58,7 @@ spec:
   capacity:
     storage: {{ $volsize }}
   accessModes:
-  - ReadWriteOnce
+  - {{ $accessMode }}
   persistentVolumeReclaimPolicy: Retain
   csi:
     driver: nfs.csi.k8s.io
@@ -70,7 +77,7 @@ spec:
   storageClassName: nfs-csi
   volumeName: nfs-{{ $volname }}
   accessModes:
-  - ReadWriteOnce
+  - {{ $accessMode }}
   resources:
     requests:
       storage: {{ $volsize }}
@@ -90,7 +97,7 @@ metadata:
 spec:
   storageClassName: local-path
   accessModes:
-  - ReadWriteOnce 
+  - ReadWriteOnce
   resources:
     requests:
       storage: {{ $volsize }}

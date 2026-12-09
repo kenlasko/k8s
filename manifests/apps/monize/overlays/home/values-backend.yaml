@@ -51,6 +51,7 @@ persistentVolume:
   name: monize
   type: nfs
   size: 700Mi
+  accessMode: ReadWriteMany
   mountPath: /data
 backup:
   location: cloudflare
