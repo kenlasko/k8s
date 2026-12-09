@@ -7,7 +7,7 @@ image:
   # tag: latest
   registry: ghcr.io
   repository: kenlasko/monize-frontend
-  tag: v1.22.0
+  tag: 1.22.0
   pullPolicy: Always
 hostUsers: false
 securityContext:
