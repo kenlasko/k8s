@@ -2,12 +2,12 @@ nameOverride: monize-backend
 appKind: Deployment
 replicas: 2
 image:
-  # registry: registry.laskonet.com
-  # repository: monize/backend
-  # tag: latest
-  registry: ghcr.io
-  repository: kenlasko/monize-backend
-  tag: 1.22.0
+  registry: registry.laskonet.com
+  repository: monize/backend
+  tag: latest
+  # registry: ghcr.io
+  # repository: kenlasko/monize-backend
+  # tag: 1.22.0
   pullPolicy: Always
 securityContext:
   allowPrivilegeEscalation: false
