@@ -56,6 +56,9 @@ spec:
         {{- toYaml .Values.hostAliases | nindent 8 }}
       {{- end }}
       restartPolicy: {{ .Values.restartPolicy | default "Always" }}
+      {{- if .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- end }}
       automountServiceAccountToken: {{ .Values.autoMountServiceAccountToken | default false }}
       {{- if .Values.serviceAccountName }}
       serviceAccountName: {{ .Values.serviceAccountName }}
@@ -146,6 +149,10 @@ spec:
         {{- if .Values.readinessProbe }}
         readinessProbe:
           {{- toYaml .Values.readinessProbe | nindent 10 }}
+        {{- end }}
+        {{- if .Values.lifecycle }}
+        lifecycle:
+          {{- toYaml .Values.lifecycle | nindent 10 }}
         {{- end }}
       {{- if or .Values.persistentVolume .Values.extraVolumes .Values.media.enabled  }}  
         volumeMounts:

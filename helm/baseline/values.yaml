@@ -106,6 +106,17 @@ livenessProbe: {}
 startupProbe: {}
 readinessProbe: {}
 
+# Optional container lifecycle hooks, e.g. a preStop sleep so a terminating pod
+# keeps serving until it has been removed from its Service's endpoints:
+# lifecycle:
+#   preStop:
+#     exec:
+#       command: ["sleep", "10"]
+lifecycle: {}
+# Optional pod termination grace period (Kubernetes default: 30). Must exceed
+# any preStop delay plus the time the app needs to finish in-flight requests.
+terminationGracePeriodSeconds: ""
+
 persistentVolume: {}
 # persistentVolume:
 #   type: ""  # Select either "nfs" or "longhorn"
