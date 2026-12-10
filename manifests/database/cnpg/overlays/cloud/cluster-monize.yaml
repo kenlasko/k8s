@@ -9,6 +9,9 @@ spec:
   # Use kenlasko/cloudnativepg-gis-vchord:18.1-vc1.0.0-1 for vchord (Immich) and GIS (Dawarich)
   imageName: ghcr.io/cloudnative-pg/postgresql:18.2-minimal-trixie
   instances: 1
+  # With one instance the primary PDB never allows eviction, so every node drain waits for
+  # Talos's 5-minute drain timeout. The data is on local storage and can't move anyway.
+  enablePDB: false
   storage:
     storageClass: local-storage
     size: 2Gi
