@@ -26,6 +26,13 @@ defaultSettings:
   freezeFilesystemForSnapshot: "ignored"
   restoreVolumeRecurringJobs: true
   systemManagedComponentsNodeSelector: storage:longhorn
+  # Talos drains a node for at most 5 minutes before an upgrade and then reboots anyway, so blocking
+  # the drain on the last healthy replica only adds 5 minutes per node. Omni moves to the next node
+  # before the previous node's replicas finish rebuilding, which is what triggered the block.
+  nodeDrainPolicy: allow-if-replica-is-stopped
+  detachManuallyAttachedVolumesWhenCordoned: true
+  # Was 2. The Longhorn default of 5 lets replicas rebuild faster after a node reboot.
+  concurrentReplicaRebuildPerNodeLimit: 5
 
 defaultBackupStore:
   backupTarget: "nfs://192.168.1.3:/backup/longhorn"  #s3://longhorn@default/
