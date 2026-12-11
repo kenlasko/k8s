@@ -270,7 +270,7 @@ spec:
                 cpu: 500m
                 memory: 2Gi
               limits:
-                memory: 6Gi   # the backend's tsc build alone is allowed 4Gi of heap
+                memory: 8Gi   # the backend's tsc build alone is allowed 4Gi of heap
             volumeMounts:
             - name: workspace
               mountPath: /workspace
@@ -387,7 +387,7 @@ spec:
                 cpu: 500m
                 memory: 2Gi
               limits:
-                memory: 6Gi
+                memory: 8Gi
             volumeMounts:
             - name: workspace
               mountPath: /workspace
