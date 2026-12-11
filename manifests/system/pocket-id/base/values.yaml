@@ -4,10 +4,10 @@ image:
   registry: ghcr.io
 priorityClassName: high-priority
 securityContext:
-  allowPrivilegeEscalation: false
+  allowPrivilegeEscalation: true
   readOnlyRootFilesystem: false
-  runAsNonRoot: true
-  runAsUser: 1000
+  runAsNonRoot: false
+  runAsUser: 65532
   seccompProfile:
     type: RuntimeDefault
   capabilities:
