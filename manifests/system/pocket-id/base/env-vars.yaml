@@ -6,8 +6,6 @@ metadata:
 data:
   APP_URL: "https://auth.laskonet.com"
   TRUST_PROXY: "true"
-  PUID: "1000"
-  PGID: "0"
   DB_PROVIDER: "postgres"
   FILE_BACKEND: "database"
   KEYS_STORAGE: "database"
