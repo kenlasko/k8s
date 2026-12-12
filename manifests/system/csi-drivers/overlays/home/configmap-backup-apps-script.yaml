@@ -24,6 +24,7 @@ data:
     --exclude 'data/vol/esphome/.esphome' \
     --exclude 'data/vol/registry' \
     --exclude 'data/vol/homeassist/.git' \
+    --exclude 'data/vol/homeassist/.venv' \
     --exclude 'data/vol/transmission/blocklists' \
     -czvf /backup/vol/backup-$day.tgz /data/vol /data/pxeboot
 
