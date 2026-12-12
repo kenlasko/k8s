@@ -82,7 +82,7 @@ spec:
 
           containers:
           - name: coordinate
-            image: docker.io/alpine/kubectl:1.37.3
+            image: docker.io/alpine/kubectl:1.37.4
             command: ["/bin/sh", "-c"]
             args:
             - |
