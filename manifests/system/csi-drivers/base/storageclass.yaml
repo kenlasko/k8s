@@ -34,8 +34,8 @@ kind: StorageClass
 metadata:
   name: nfs-csi-dynamic-backup
   annotations:
-    # StorageClass parameters are immutable; replace instead of patching.
-    argocd.argoproj.io/sync-options: Replace=true
+    # StorageClass parameters are immutable: delete and recreate on change.
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
 provisioner: nfs.csi.k8s.io
 parameters:
   server: 192.168.1.3
