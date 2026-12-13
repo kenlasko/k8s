@@ -141,7 +141,7 @@ Add the **`claude-review`** label, or a `Review: yes` line in the issue body, to
 
 Once Claude finishes and has commits, the worker:
 1. Starts a **fresh Claude session** that didn't write the code. It reviews the branch's diff against the issue for correctness, edge cases, security, missing tests and unintended changes. Its edit tools are disabled, it's told not to modify anything, and the worker undoes any changes it makes anyway. It may run the tests that cover the change, but not the full suite.
-2. If the verdict is `CHANGES_NEEDED`, resumes the **original session** with the findings. Claude fixes the ones it agrees with, commits, and explains any it declines. It can ask you a question at this point, like any other run.
+2. If the review lists any findings, resumes the **original session** with them. The reviewer marks any finding, even a nit, as `CHANGES_NEEDED`, and an `APPROVED` review that still lists numbered findings is treated the same way. Claude fixes **every** finding, whatever its severity, and commits. It declines one only if the finding is factually wrong or its fix would break what the issue asks for, and says why. It can ask you a question at this point, like any other run.
 3. Opens the PR with the updated description, then posts a **Code review** comment on the PR. The comment has the findings, how each was addressed, and the commits made for the review.
 
 There's one review per issue; fix rounds from PR watching aren't re-reviewed. The review uses the same model and effort as the rest of the issue.

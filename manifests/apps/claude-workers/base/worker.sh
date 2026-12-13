@@ -1087,9 +1087,10 @@ Do NOT modify any files, commit, or push; this is a read-only review. You may ru
 but do NOT run the full test suite, coverage or full builds (CI runs those).
 
 Write your review as a numbered list of findings. For each: a severity (blocker, major, minor or nit), the file and line,
-what is wrong and why, and a suggested fix. If there is nothing worth changing, say so briefly.
+what is wrong and why, and a suggested fix. Every finding you list will be fixed, so list only things you want changed.
+If there is nothing worth changing, say so briefly.
 Put the full list of findings in your final message as plain text; do not use any findings-reporting tool.
-End your final message with exactly one of these lines:
+End your final message with exactly one of these lines (any finding at all, even a nit, means CHANGES_NEEDED):
 REVIEW: CHANGES_NEEDED
 REVIEW: APPROVED
 
@@ -1125,7 +1126,9 @@ ${issue}${LINKED_CONTEXT}"
     return
   fi
   event review_result "Code review verdict: ${REVIEW_VERDICT:-none}"
-  if [[ "${REVIEW_VERDICT}" == "APPROVED" ]]; then
+  # Skip the fix phase only for an approval with no numbered findings: a reviewer that approves while still
+  # listing minor issues or nits gets them fixed too
+  if [[ "${REVIEW_VERDICT}" == "APPROVED" ]] && ! grep -qE '^[[:space:]]*[0-9]+[.)][[:space:]]' <<<"${REVIEW_TEXT}"; then
     SID="${author_sid}"; SUMMARY="${author_summary}"; STATUS="${author_status}"
     return
   fi
@@ -1137,7 +1140,9 @@ ${issue}${LINKED_CONTEXT}"
 
 ${REVIEW_TEXT}
 
-Address the findings: fix the ones you agree with and commit the fixes. It's fine to decline a finding you disagree with; explain why.
+Fix every finding, whatever its severity: blockers, major and minor findings and nits alike, and commit the fixes.
+Do not skip a finding because it is minor, a nit, a style point or would take extra work.
+Decline a finding only if it is factually wrong, or if its fix would break what the issue asks for; explain exactly why.
 Verify fixes with the specific tests that cover them only; do not run the full suite.
 Your final message must have two parts, then the STATUS line:
 1. Under a heading '### How the review was addressed', one line per finding number: fixed (and how) or not fixed (and why).
