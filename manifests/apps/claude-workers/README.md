@@ -123,8 +123,8 @@ Setup is best-effort: if it fails, the worker logs a warning (details in `/works
 ## Setup
 1. **Build the image** from [image/Dockerfile](image/Dockerfile) and push it to the local registry:
    ```
-   cd manifests/apps/claude-workers/image
-   docker buildx build --platform linux/amd64 -t registry.laskonet.com/claude-worker:latest --push .
+   manifests/apps/claude-workers/image/build-push.sh          # build and push :latest and :<claude-code version>-<git sha>
+   manifests/apps/claude-workers/image/build-push.sh --roll   # ...and restart the workers in the home context
    ```
    (Or move the Dockerfile to the [docker](https://github.com/kenlasko/docker) repo alongside the other private images.)
 2. **Create a Claude token** on any machine logged into your Claude subscription:

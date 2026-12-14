@@ -43,7 +43,7 @@ spec:
       # before the worker and stops after it. It shares the pod's network, so published ports are on localhost for
       # the worker, and mounts /workspace and /tmp at the same paths, so bind mounts from a worktree resolve.
       - name: dind
-        image: docker.io/library/docker:29.9.1-dind-rootless
+        image: docker.io/library/docker:29.10.2-dind-rootless
         restartPolicy: Always
         # Starting with "dockerd" skips the entrypoint's default args, which add an unauthenticated tcp://0.0.0.0:2375
         # listener when TLS is off. The socket is kept out of /run, which rootlesskit replaces with a private copy.

@@ -1,15 +1,14 @@
 # Claude worker image: Claude Code + Trail-code + gh + Node/Python toolchains + Kubernetes tooling + Docker CLI.
-# Build and push to the local registry:
-#   docker buildx build --platform linux/amd64 -t registry.laskonet.com/claude-worker:latest --push .
+# Build and push to the local registry with ./build-push.sh (--roll to restart the workers too)
 FROM node:24-bookworm-slim
 
-ARG CLAUDE_CODE_VERSION=2.1.332
-ARG TRAIL_CODE_VERSION=0.23.0
-ARG KUBECTL_VERSION=v1.37.2
-ARG HELM_VERSION=v4.3.0
-ARG KUSTOMIZE_VERSION=v5.8.1
-ARG YQ_VERSION=v4.53.6
-ARG TALOSCTL_VERSION=v1.14.1
+ARG CLAUDE_CODE_VERSION=2.1.346
+ARG TRAIL_CODE_VERSION=0.30.5
+ARG KUBECTL_VERSION=v1.37.4
+ARG HELM_VERSION=v4.3.3
+ARG KUSTOMIZE_VERSION=v5.8.3
+ARG YQ_VERSION=v4.55.1
+ARG TALOSCTL_VERSION=v1.14.8
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -30,8 +29,8 @@ RUN curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERS
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 # Docker CLI with the compose and buildx plugins (static binaries). The daemon is the dind sidecar in the pod.
-COPY --from=docker.io/library/docker:29.9.1-cli /usr/local/bin/docker /usr/local/bin/
-COPY --from=docker.io/library/docker:29.9.1-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --from=docker.io/library/docker:29.10.2-cli /usr/local/bin/docker /usr/local/bin/
+COPY --from=docker.io/library/docker:29.10.2-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 
 RUN corepack enable pnpm \
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@trailhq/trail-code@${TRAIL_CODE_VERSION}" \
