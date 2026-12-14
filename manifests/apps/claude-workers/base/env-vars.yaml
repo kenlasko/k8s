@@ -43,7 +43,7 @@ data:
   # Model and effort when an issue doesn't pick one with a model:/effort: label or a "Model:"/"Effort:" line.
   # Empty = Claude Code's default for the subscription. Model: opus, sonnet, haiku, fable or a full model ID.
   DEFAULT_MODEL: "opus"
-  DEFAULT_EFFORT: "high"
+  DEFAULT_EFFORT: "medium"
   # Code review by a fresh Claude session before the PR is opened, when an issue has neither a
   # claude-review label nor a "Review: yes/no" line
   DEFAULT_REVIEW: "false"
@@ -67,6 +67,10 @@ data:
   MAX_DISCUSSIONS: "7"
   # Most Dependabot/code scanning alerts and advisories fetched into Claude's prompt
   MAX_ALERTS: "20"
+  # Screenshots downloaded for Claude to view: most per prompt section (the issue, its linked discussions, one
+  # round of replies) and largest size in MB
+  MAX_IMAGES: "20"
+  MAX_IMAGE_MB: "10"
   DISABLE_AUTOUPDATER: "1"
   # Trail-code: don't git fetch teammates' branches from the hooks (Claude has no GitHub credentials)
   TRAIL_NO_FETCH: "1"
