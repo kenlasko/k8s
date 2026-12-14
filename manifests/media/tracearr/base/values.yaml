@@ -1,10 +1,10 @@
 image:
-  repository: kenlasko/tracearr
-  tag: 3.1.5
+  # repository: kenlasko/tracearr
+  # tag: 3.1.5
+  # registry: ghcr.io
+  repository: connorgallopo/tracearr
+  tag: 3.3.1
   registry: ghcr.io
-  # repository: tracearr/tracearr
-  # tag: latest
-  # registry: registry.laskonet.com
 securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: false  # needs /app/data/image-cache
