@@ -58,7 +58,7 @@ spec:
     - name: timescaledb
       image:
         # renovate: suite=trixie-pgdg depName=postgresql-18-timescaledb
-        reference: ghcr.io/kenlasko/timescaledb-cnpg:2.31.0-18-trixie@sha256:43817b1ea6e3bd4b89de10cf73c5a65de1b9f2c10b82ea20e98c8a35bae951c9
+        reference: ghcr.io/kenlasko/timescaledb-cnpg:2.31.0-18-trixie@sha256:4c2d81c22561affbd0890e39c8492fc25318e3bd2b45955fcb2e9edc9857810d
     parameters:
       timescaledb.license: "timescale"
       timescaledb.telemetry_level: "off"
