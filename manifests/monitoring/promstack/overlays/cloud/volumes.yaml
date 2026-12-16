@@ -60,6 +60,10 @@ kind: PersistentVolume
 metadata:
   name: prometheus-pv
 spec:
+  # Pre-bind to its claim: the PVC has no volumeName and would take any free local-path PV of the size.
+  claimRef:
+    namespace: monitoring
+    name: prometheus-promstack-prometheus-db-prometheus-promstack-prometheus-0
   storageClassName: local-path
   capacity:
     storage: 20Gi
@@ -67,7 +71,7 @@ spec:
   - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   local:
-    path: "/var/prometheus"
+    path: "/var/mnt/local-data/prometheus"  # Talos user volume; was /var/prometheus (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
