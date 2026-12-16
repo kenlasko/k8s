@@ -23,6 +23,10 @@ persistence:
 defaultSettings:
   allowVolumeCreationWithDegradedAvailability: false
   defaultDataLocality: "best-effort"
+  # Replica data lives on the Talos local-data user volume (shared with CNPG) since the v1.14 config
+  # contract dropped kubelet extraMounts. Only sets the default disk for new nodes; /var/lib/longhorn
+  # is still Longhorn's working dir (engine binaries, sockets).
+  defaultDataPath: /var/mnt/local-data/longhorn
   freezeFilesystemForSnapshot: "ignored"
   restoreVolumeRecurringJobs: true
   systemManagedComponentsNodeSelector: storage:longhorn
