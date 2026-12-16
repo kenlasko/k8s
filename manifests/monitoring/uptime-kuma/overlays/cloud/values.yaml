@@ -11,6 +11,7 @@ hostUsers: false
 persistentVolume:
   type: local-path
   mountPath: /app/data
+  localPath: /var/mnt/local-data/uptime-kuma  # Talos user volume; was /var/uptime-kuma (kubelet extraMounts)
 service:
   annotations:
     tailscale.com/expose: "true"

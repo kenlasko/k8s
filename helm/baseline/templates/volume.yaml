@@ -96,6 +96,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   storageClassName: local-path
+  volumeName: pv-{{ $volname }}
   accessModes:
   - ReadWriteOnce
   resources:
@@ -115,7 +116,7 @@ spec:
   - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   local:
-    path: "/var/{{ $volname }}"
+    path: {{ .Values.persistentVolume.localPath | default (printf "/var/%s" $volname) | quote }}
   nodeAffinity:
     required:
       nodeSelectorTerms:

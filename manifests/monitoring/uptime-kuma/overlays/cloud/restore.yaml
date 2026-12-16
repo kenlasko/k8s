@@ -36,7 +36,7 @@ spec:
   capacity:
     storage: 1Gi
   local:
-    path: /var/uptime-kuma
+    path: /var/mnt/local-data/uptime-kuma
   nodeAffinity:
     required:
       nodeSelectorTerms:

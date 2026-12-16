@@ -124,6 +124,7 @@ persistentVolume: {}
 #   accessMode: ReadWriteOnce  # ReadWriteOnce (default) or ReadWriteMany; local-path must be ReadWriteOnce
 #   mountPath: "/config"
 #   name: ""  # Override the default name of the volume
+#   localPath: ""  # local-path only: host directory for the PV. Default /var/<name>; on cloud use /var/mnt/local-data/<name> (Talos user volume)
 
 
 # Mount an existing PVC for access to NAS media files
