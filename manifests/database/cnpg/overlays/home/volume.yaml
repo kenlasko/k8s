@@ -73,6 +73,10 @@ kind: PersistentVolume
 metadata:
   name: postgresql-data-nuc7
 spec:
+  # Pre-bind to the claim CNPG created for the instance.
+  claimRef:
+    namespace: cnpg
+    name: standby-1
   storageClassName: local-storage
   capacity:
     storage: 14Gi
@@ -80,7 +84,7 @@ spec:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   local:
-    path: "/var/postgresql"
+    path: "/var/mnt/local-data/postgresql"  # Talos user volume; was /var/postgresql (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
