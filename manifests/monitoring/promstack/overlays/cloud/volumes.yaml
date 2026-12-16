@@ -4,6 +4,10 @@ kind: PersistentVolume
 metadata:
   name: alertmanager-pv
 spec:
+  # Pre-bind to its claim: the PVC has no volumeName and would take any free local-path PV of the size.
+  claimRef:
+    namespace: monitoring
+    name: alertmanager-promstack-alertmanager-db-alertmanager-promstack-alertmanager-0
   storageClassName: local-path
   capacity:
     storage: 5Gi
@@ -11,7 +15,7 @@ spec:
   - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   local:
-    path: "/var/alertmanager"
+    path: "/var/mnt/local-data/alertmanager"  # Talos user volume; was /var/alertmanager (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
@@ -28,6 +32,10 @@ kind: PersistentVolume
 metadata:
   name: grafana-pv
 spec:
+  # Pre-bind to its claim: the PVC has no volumeName and would take any free local-path PV of the size.
+  claimRef:
+    namespace: monitoring
+    name: grafana
   storageClassName: local-path
   capacity:
     storage: 10Gi
@@ -35,7 +43,7 @@ spec:
   - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   local:
-    path: "/var/grafana"
+    path: "/var/mnt/local-data/grafana"  # Talos user volume; was /var/grafana (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
