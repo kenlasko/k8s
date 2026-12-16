@@ -3,3 +3,5 @@ kind: Kustomization
 namespace: longhorn
 resources:
 - ../../base
+patches:
+- path: manager-local-data-mount.yaml

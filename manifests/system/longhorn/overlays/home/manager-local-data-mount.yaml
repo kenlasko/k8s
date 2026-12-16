@@ -1,0 +1,26 @@
+# Lets longhorn-manager see the Longhorn disk on the Talos user volume
+# (/var/mnt/local-data/longhorn). The chart hardcodes its only data hostPath to
+# /var/lib/longhorn and has no value for extra mounts.
+#
+# Needed because the Talos v1.14 config contract has no kubelet extraMounts, so
+# each worker's Longhorn disk moves from /var/lib/longhorn to the user volume.
+# instance-manager pods need nothing extra: they mount the host root at /host.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: longhorn-manager
+  namespace: longhorn
+spec:
+  template:
+    spec:
+      containers:
+      - name: longhorn-manager
+        volumeMounts:
+        - name: local-data-longhorn
+          mountPath: /var/mnt/local-data/longhorn
+          mountPropagation: Bidirectional
+      volumes:
+      - name: local-data-longhorn
+        hostPath:
+          path: /var/mnt/local-data/longhorn
+          type: DirectoryOrCreate
