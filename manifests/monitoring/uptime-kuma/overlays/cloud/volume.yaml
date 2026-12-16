@@ -4,13 +4,17 @@ kind: PersistentVolume
 metadata:
   name: pv-uptimekuma-temp
 spec:
+  # Pre-bind to volsync's cache claim, which names no volume.
+  claimRef:
+    namespace: uptime-kuma
+    name: volsync-src-uptime-kuma-cache
   accessModes:
   - ReadWriteOnce
   capacity:
     storage: 5Gi
   volumeMode: Filesystem
   local:
-    path: /var/backup-temp
+    path: /var/mnt/local-data/backup-temp  # Talos user volume; was /var/backup-temp (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:

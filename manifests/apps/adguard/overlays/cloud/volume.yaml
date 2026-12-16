@@ -14,7 +14,7 @@ spec:
   - hard
   - nfsvers=4.1
   local:
-    path: /var/adguard/conf
+    path: /var/mnt/local-data/adguard/conf  # Talos user volume; was /var/adguard/conf (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
@@ -57,7 +57,7 @@ spec:
   - hard
   - nfsvers=4.1
   local:
-    path: /var/adguard/work
+    path: /var/mnt/local-data/adguard/work  # Talos user volume; was /var/adguard/work (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
@@ -89,13 +89,17 @@ kind: PersistentVolume
 metadata:
   name: pv-adguard-temp
 spec:
+  # Pre-bind to volsync's cache claim, which names no volume.
+  claimRef:
+    namespace: adguard
+    name: volsync-src-adguard-cache
   accessModes:
   - ReadWriteOnce
   capacity:
     storage: 6Gi
   volumeMode: Filesystem
   local:
-    path: /var/backup-temp
+    path: /var/mnt/local-data/backup-temp  # Talos user volume; was /var/backup-temp (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
