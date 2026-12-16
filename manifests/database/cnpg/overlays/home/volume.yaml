@@ -4,6 +4,10 @@ kind: PersistentVolume
 metadata:
   name: postgresql-data-nuc4
 spec:
+  # Pre-bind to the instance CNPG built to replace home-5 (it reuses the lowest free serial).
+  claimRef:
+    namespace: cnpg
+    name: home-2
   storageClassName: local-storage
   capacity:
     storage: 15Gi
@@ -11,7 +15,7 @@ spec:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   local:
-    path: "/var/postgresql"
+    path: "/var/mnt/local-data/postgresql"  # Talos user volume; was /var/postgresql (kubelet extraMounts)
   nodeAffinity:
     required:
       nodeSelectorTerms:
