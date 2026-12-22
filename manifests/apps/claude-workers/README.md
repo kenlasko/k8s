@@ -115,7 +115,7 @@ The image includes [Trail-code](https://github.com/trailhq/Trail-Code) (`trail`)
 * `trail init --agents claude --no-global --no-statusline` builds the map and installs trail's Claude Code hooks.
 * All of trail's hooks end up in the worktree's `.claude/settings.local.json`. `trail init` always adds its SessionStart hook to `.claude/settings.json`, so the worker moves that entry to `settings.local.json` and puts `settings.json` back exactly as it was. The repo's `.gitignore` and `.ignore` aren't touched either.
 * Everything trail generates (`.trail/cache/`, `.trail/hook.cjs` and so on, plus `settings.local.json`) is listed in the clone's `.git/info/exclude`, so it never shows up in commits or `git status`. Learnings Claude saves in `.trail/learnings/` aren't excluded, so they can be committed with the change and reviewed in the PR.
-* Reading past sessions and PR reviews at init, and fetching teammates' branches from the hooks, are off (`TRAIL_NO_FETCH`).
+* Reading past sessions at init is off (`TRAIL_NO_LOOK_BACK`), as are reading PR reviews at init and fetching teammates' branches from the hooks (`TRAIL_NO_FETCH`).
 * The code review runs without trail's Stop hook, which asks a session to save a learning before it finishes. The reviewer is read-only, and its reply to that request would come after the findings. The hook is put back once the review ends.
 
 Setup is best-effort: if it fails, the worker logs a warning (details in `/workspace/logs/trail.log`) and Claude runs without trail. See [Updating versions](#updating-versions) to upgrade.

@@ -807,9 +807,10 @@ setup_trail() { # worktree
   if [[ -f "${settings}" ]]; then
     saved=$(mktemp) && cp -p "${settings}" "${saved}"
   fi
-  # --no-global: hooks go in settings.local.json rather than ~/.claude. TRAIL_NO_FETCH: no reading past sessions or
-  # PR reviews. GRAFT_NO_GITIGNORE/GRAFT_NO_IGNORE: leave the repo's .gitignore and .ignore alone.
-  if ! (cd "${dir}" && TRAIL_NO_FETCH=1 GRAFT_NO_GITIGNORE=1 GRAFT_NO_IGNORE=1 \
+  # --no-global: hooks go in settings.local.json rather than ~/.claude. TRAIL_NO_FETCH: no reading PR reviews.
+  # TRAIL_NO_LOOK_BACK: no reading past sessions, which can take about a minute.
+  # GRAFT_NO_GITIGNORE/GRAFT_NO_IGNORE: leave the repo's .gitignore and .ignore alone.
+  if ! (cd "${dir}" && TRAIL_NO_FETCH=1 TRAIL_NO_LOOK_BACK=1 GRAFT_NO_GITIGNORE=1 GRAFT_NO_IGNORE=1 \
       trail init . --agents claude --no-global --no-statusline) >>"${LOG_ROOT}/trail.log" 2>&1; then
     warn "trail init failed; see ${LOG_ROOT}/trail.log"
   fi
