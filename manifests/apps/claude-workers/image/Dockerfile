@@ -2,8 +2,8 @@
 # Build and push to the local registry with ./build-push.sh (--roll to restart the workers too)
 FROM node:24-bookworm-slim
 
-ARG CLAUDE_CODE_VERSION=2.1.346
-ARG TRAIL_CODE_VERSION=0.30.5
+ARG CLAUDE_CODE_VERSION=2.1.354
+ARG TRAIL_CODE_VERSION=0.31.0
 ARG KUBECTL_VERSION=v1.37.4
 ARG HELM_VERSION=v4.3.3
 ARG KUSTOMIZE_VERSION=v5.8.3
