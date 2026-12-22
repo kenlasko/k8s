@@ -2,12 +2,20 @@
 # Build and push to the local registry with ./build-push.sh (--roll to restart the workers too)
 FROM node:24-bookworm-slim
 
+# Renovate reads the "# renovate:" comments below to update these versions, so keep each one directly above its ARG
+# renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.354
+# renovate: datasource=npm depName=@trailhq/trail-code
 ARG TRAIL_CODE_VERSION=0.31.0
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=v1.37.4
+# renovate: datasource=github-releases depName=helm/helm
 ARG HELM_VERSION=v4.3.3
+# renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize/(?<version>v.+)$
 ARG KUSTOMIZE_VERSION=v5.8.3
+# renovate: datasource=github-releases depName=mikefarah/yq
 ARG YQ_VERSION=v4.55.1
+# renovate: datasource=github-releases depName=siderolabs/talos
 ARG TALOSCTL_VERSION=v1.14.8
 
 RUN apt-get update \

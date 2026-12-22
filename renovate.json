@@ -2,18 +2,25 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":rebaseStalePrs"
+    ":rebaseStalePrs",
+    "customManagers:dockerfileVersions"
   ],
   "pre-commit": {
     "enabled": true
   },
   "enabledManagers": [
     "custom.regex",
+    "dockerfile",
     "helm-values",
     "kubernetes",
     "kustomize",
     "pre-commit"
   ],
+  "dockerfile": {
+    "ignorePaths": [
+      "archive/**"
+    ]
+  },
   "helm-values": {
     "managerFilePatterns": [
       "/^manifests/.*values.*\\.yaml$/"
@@ -26,7 +33,8 @@
     "managerFilePatterns": [
       "/deploy/",
       "/cronjob/",
-      "/tunnel/"
+      "/tunnel/",
+      "/claude-workers/base/statefulset/"
     ],
     "ignorePaths": [
       "**/*patch*.yaml",
@@ -191,6 +199,35 @@
         "baseline"
       ],
       "enabled": false
+    },
+    {
+      "description": "claude-workers: never automerge, because the image has to be rebuilt with build-push.sh and a dind bump restarts the workers",
+      "matchFileNames": [
+        "manifests/apps/claude-workers/**"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "claude-workers: one PR for everything except kubectl and talosctl",
+      "matchFileNames": [
+        "manifests/apps/claude-workers/**"
+      ],
+      "matchDepNames": [
+        "!kubernetes/kubernetes",
+        "!siderolabs/talos"
+      ],
+      "groupName": "claude-workers"
+    },
+    {
+      "description": "claude-workers: kubectl and talosctl follow the cluster's versions, so each gets its own PR, with minor updates separate from patches",
+      "matchFileNames": [
+        "manifests/apps/claude-workers/**"
+      ],
+      "matchDepNames": [
+        "kubernetes/kubernetes",
+        "siderolabs/talos"
+      ],
+      "separateMinorPatch": true
     }
   ]
 }

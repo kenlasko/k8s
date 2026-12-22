@@ -118,7 +118,14 @@ The image includes [Trail-code](https://github.com/trailhq/Trail-Code) (`trail`)
 * Reading past sessions and PR reviews at init, and fetching teammates' branches from the hooks, are off (`TRAIL_NO_FETCH`).
 * The code review runs without trail's Stop hook, which asks a session to save a learning before it finishes. The reviewer is read-only, and its reply to that request would come after the findings. The hook is put back once the review ends.
 
-Setup is best-effort: if it fails, the worker logs a warning (details in `/workspace/logs/trail.log`) and Claude runs without trail. Bump `TRAIL_CODE_VERSION` in the [Dockerfile](image/Dockerfile) to upgrade.
+Setup is best-effort: if it fails, the worker logs a warning (details in `/workspace/logs/trail.log`) and Claude runs without trail. See [Updating versions](#updating-versions) to upgrade.
+
+## Updating versions
+Renovate tracks the versions in the [Dockerfile](image/Dockerfile) (through the `# renovate:` comment above each `ARG`, and the image tags) and the dind sidecar in [statefulset.yaml](base/statefulset.yaml). `uv` and `gh` aren't pinned, so they are only updated when the image is rebuilt.
+* Updates are grouped in one `claude-workers` PR, with major versions in a separate one. None are automerged.
+* `kubectl` and `talosctl` get their own PRs, with minor versions separate from patches, because they have to suit the cluster's versions.
+* After merging a change to the Dockerfile, run `image/build-push.sh --roll`. Merging doesn't rebuild the image.
+* Merging a dind update restarts the workers through ArgoCD, which cuts short any run that needs more than the 10-minute grace period.
 
 ## Setup
 1. **Build the image** from [image/Dockerfile](image/Dockerfile) and push it to the local registry:
