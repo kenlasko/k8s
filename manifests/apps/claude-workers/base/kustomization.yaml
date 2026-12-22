@@ -1,10 +1,12 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+- cronjob-build.yaml
 - env-vars.yaml
 - external-secrets.yaml
 - namespace.yaml
 - rbac.yaml
+- rbac-build.yaml
 - statefulset.yaml
 configMapGenerator:
 - name: worker-script

@@ -1,0 +1,183 @@
+# Builds the claude-worker image from a branch of github.com/kenlasko/k8s, pushes it to
+# registry.laskonet.com as :latest and :<claude-code version>-<git sha>, then restarts the
+# workers. It works like Monize's monize-build, but with a single image it needs no
+# coordinator or child Jobs: one pod clones, builds and restarts.
+#
+# It is suspended, so its schedule never fires. To trigger it:
+#   main:      kubectl create job -n claude-workers --from=cronjob/claude-workers-build claude-workers-build-$(date +%s)
+#   a branch:  scripts/claude-workers-build.sh <branch>   (in this repo; -n skips the restart)
+#
+# There is no layer cache, unlike monize-build. Every version bump changes an ARG above all
+# the RUN steps, which would miss the cache anyway, and a cached layer would hold back the
+# unpinned gh.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: claude-workers-build
+  namespace: claude-workers
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0                 # a failed build is not retried
+      # The workers restart one at a time, each with up to 10 minutes to finish its task
+      activeDeadlineSeconds: 7200
+      ttlSecondsAfterFinished: 86400  # keep the pod and its logs for a day
+      template:
+        metadata:
+          labels:
+            app: claude-workers-build
+        spec:
+          serviceAccountName: claude-workers-build
+          # The build runs the branch's Dockerfile and npm install scripts, so it gets no Kubernetes
+          # token. Only the restart container mounts one, from the kube-api-access volume.
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          initContainers:
+          - name: clone
+            image: docker.io/alpine/git:v2.56.1
+            command: ["/bin/sh", "-c"]
+            args:
+            - |
+              set -eu
+              git init -q /build/src
+              git -C /build/src fetch -q --depth 1 "$REPO_URL" "refs/heads/$BRANCH"
+              git -C /build/src checkout -q FETCH_HEAD
+              version=$(sed -n 's/^ARG CLAUDE_CODE_VERSION=//p' /build/src/manifests/apps/claude-workers/image/Dockerfile)
+              [ -n "$version" ] || { echo "No CLAUDE_CODE_VERSION in the Dockerfile" >&2; exit 1; }
+              echo "$version-$(git -C /build/src rev-parse --short=7 HEAD)" > /build-info/TAG
+              echo "Building $(cat /build-info/TAG) from $BRANCH: $(git -C /build/src log -1 --format='%h %s')"
+            env:
+            - name: REPO_URL
+              value: https://github.com/kenlasko/k8s.git
+            - name: BRANCH
+              value: main
+            - name: HOME
+              value: /build
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              runAsNonRoot: true
+              runAsUser: 1001
+              runAsGroup: 100
+              seccompProfile:
+                type: RuntimeDefault
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 10m
+                memory: 64Mi
+            volumeMounts:
+            - name: build
+              mountPath: /build
+            - name: build-info
+              mountPath: /build-info
+
+          - name: build
+            image: ghcr.io/osscontainertools/kaniko:v1.29.4-debug
+            command: ["/busybox/sh", "-c"]
+            args:
+            - |
+              exec /kaniko/executor \
+                --context=dir:///build/src/manifests/apps/claude-workers/image \
+                --dockerfile=/build/src/manifests/apps/claude-workers/image/Dockerfile \
+                --destination=registry.laskonet.com/claude-worker:latest \
+                --destination=registry.laskonet.com/claude-worker:"$(cat /build-info/TAG)" \
+                --snapshot-mode=redo \
+                --push-retry=3
+            securityContext:
+              # Kaniko unpacks the base image over its own root filesystem, so it needs root and a
+              # writable root. Not privileged, and no extra capabilities.
+              runAsUser: 0
+              allowPrivilegeEscalation: false
+              seccompProfile:
+                type: RuntimeDefault
+            resources:
+              requests:
+                cpu: 500m
+                memory: 2Gi
+              limits:
+                memory: 8Gi
+            volumeMounts:
+            # Not at /workspace: that is the image's WORKDIR, and Kaniko leaves mounted paths out of the image
+            - name: build
+              mountPath: /build
+            - name: build-info
+              mountPath: /build-info
+              readOnly: true
+
+          containers:
+          - name: restart
+            image: docker.io/alpine/kubectl:1.38.0
+            command: ["/bin/sh", "-c"]
+            args:
+            - |
+              set -eu
+              echo "Pushed registry.laskonet.com/claude-worker:latest and :$(cat /build-info/TAG)"
+              if [ "$RESTART" != "true" ]; then
+                echo "Not restarting the workers. They pick up :latest on their next restart."
+                exit 0
+              fi
+              kubectl rollout restart -n claude-workers statefulset/claude-worker
+              kubectl rollout status -n claude-workers statefulset/claude-worker --timeout=60m
+              echo "Workers are running $(cat /build-info/TAG)."
+            env:
+            - name: RESTART
+              value: "true"
+            # kubectl looks for a kubeconfig under HOME, so it gets a private one
+            - name: HOME
+              value: /home/restart
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              runAsNonRoot: true
+              runAsUser: 1001
+              runAsGroup: 100
+              seccompProfile:
+                type: RuntimeDefault
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 10m
+                memory: 64Mi
+            volumeMounts:
+            - name: build-info
+              mountPath: /build-info
+              readOnly: true
+            - name: restart-home
+              mountPath: /home/restart
+            - name: kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+
+          volumes:
+          - name: build
+            emptyDir: {}
+          - name: build-info
+            emptyDir: {}
+          - name: restart-home
+            emptyDir: {}
+          # What automountServiceAccountToken would mount, for the restart container only. The kubelet
+          # renews the token, so it outlasts a long build.
+          - name: kube-api-access
+            projected:
+              sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                  - key: ca.crt
+                    path: ca.crt
+              - downwardAPI:
+                  items:
+                  - path: namespace
+                    fieldRef:
+                      fieldPath: metadata.namespace

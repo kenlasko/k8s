@@ -1,0 +1,39 @@
+# Lets the claude-workers-build job restart the workers once the new image is pushed. Only its
+# restart container holds this token; the clone and build containers run without one.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claude-workers-build
+  namespace: claude-workers
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: claude-workers-build
+  namespace: claude-workers
+rules:
+# "rollout status" lists and watches the StatefulSet it waits on
+- apiGroups: ["apps"]
+  resources: ["statefulsets"]
+  verbs: ["get", "list", "watch"]
+# "rollout restart" patches the pod template's restartedAt annotation
+- apiGroups: ["apps"]
+  resources: ["statefulsets"]
+  resourceNames: ["claude-worker"]
+  verbs: ["patch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: claude-workers-build
+  namespace: claude-workers
+subjects:
+- kind: ServiceAccount
+  name: claude-workers-build
+  namespace: claude-workers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: claude-workers-build

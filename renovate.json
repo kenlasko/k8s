@@ -201,16 +201,18 @@
       "enabled": false
     },
     {
-      "description": "claude-workers: never automerge, because the image has to be rebuilt with build-push.sh and a dind bump restarts the workers",
+      "description": "claude-workers: never automerge, because the image has to be rebuilt by hand and a dind bump restarts the workers",
       "matchFileNames": [
-        "manifests/apps/claude-workers/**"
+        "manifests/apps/claude-workers/image/**",
+        "manifests/apps/claude-workers/base/statefulset.yaml"
       ],
       "automerge": false
     },
     {
       "description": "claude-workers: one PR for everything except kubectl and talosctl",
       "matchFileNames": [
-        "manifests/apps/claude-workers/**"
+        "manifests/apps/claude-workers/image/**",
+        "manifests/apps/claude-workers/base/statefulset.yaml"
       ],
       "matchDepNames": [
         "!kubernetes/kubernetes",
@@ -221,7 +223,8 @@
     {
       "description": "claude-workers: kubectl and talosctl follow the cluster's versions, so each gets its own PR, with minor updates separate from patches",
       "matchFileNames": [
-        "manifests/apps/claude-workers/**"
+        "manifests/apps/claude-workers/image/**",
+        "manifests/apps/claude-workers/base/statefulset.yaml"
       ],
       "matchDepNames": [
         "kubernetes/kubernetes",

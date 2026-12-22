@@ -124,11 +124,29 @@ Setup is best-effort: if it fails, the worker logs a warning (details in `/works
 Renovate tracks the versions in the [Dockerfile](image/Dockerfile) (through the `# renovate:` comment above each `ARG`, and the image tags) and the dind sidecar in [statefulset.yaml](base/statefulset.yaml). `uv` and `gh` aren't pinned, so they are only updated when the image is rebuilt.
 * Updates are grouped in one `claude-workers` PR, with major versions in a separate one. None are automerged.
 * `kubectl` and `talosctl` get their own PRs, with minor versions separate from patches, because they have to suit the cluster's versions.
-* After merging a change to the Dockerfile, run `image/build-push.sh --roll`. Merging doesn't rebuild the image.
+* After merging a change to the Dockerfile, [build the image](#building-the-image). Merging doesn't rebuild it.
 * Merging a dind update restarts the workers through ArgoCD, which cuts short any run that needs more than the 10-minute grace period.
 
+## Building the image
+The `claude-workers-build` CronJob ([cronjob-build.yaml](base/cronjob-build.yaml)) builds [image/Dockerfile](image/Dockerfile) in the cluster with [Kaniko](https://github.com/osscontainertools/kaniko), pushes it to `registry.laskonet.com/claude-worker` as `:latest` and `:<claude-code version>-<git sha>`, and restarts the workers. It is suspended, so it only runs when triggered by hand.
+
+To build `main`:
+```
+kubectl create job -n claude-workers --from=cronjob/claude-workers-build claude-workers-build-$(date +%s)
+```
+The ArgoCD "Create Job" action on the CronJob does the same thing.
+
+To build another branch, or to skip the restart, use [claude-workers-build.sh](../../../scripts/claude-workers-build.sh), which needs `kubectl` and `jq`. It follows the logs until the restart finishes; `-d` starts the job and returns straight away. The branch must be pushed, and its image becomes `:latest`.
+```
+scripts/claude-workers-build.sh                    # main
+scripts/claude-workers-build.sh my-feature-branch
+scripts/claude-workers-build.sh -n                 # build and push only
+```
+
+Workers restart one at a time and get 10 minutes to finish their current task, so a longer run is cut short and the whole restart can take over 40 minutes. A failed build leaves the workers alone and isn't retried. The pod and its logs are kept for a day. Only the restart step has a Kubernetes token ([rbac-build.yaml](base/rbac-build.yaml)), because the build runs the branch's Dockerfile and npm install scripts.
+
 ## Setup
-1. **Build the image** from [image/Dockerfile](image/Dockerfile) and push it to the local registry:
+1. **Build the image**. The workers can't start until it is in the registry. Once the app is deployed, use the [build job](#building-the-image), or build it from your own machine first:
    ```
    manifests/apps/claude-workers/image/build-push.sh          # build and push :latest and :<claude-code version>-<git sha>
    manifests/apps/claude-workers/image/build-push.sh --roll   # ...and restart the workers in the home context
