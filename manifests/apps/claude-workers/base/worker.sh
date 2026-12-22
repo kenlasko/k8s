@@ -173,7 +173,8 @@ rotate_logs() {
 }
 
 stopping=0
-trap 'stopping=1; log "SIGTERM received, will exit after the current task"' TERM
+# A running Claude run is suspended at once (see suspend_run); anything else finishes first
+trap 'stopping=1; log "SIGTERM received; suspending any Claude run to carry on after the restart, then exiting"' TERM
 
 for v in CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN REPOS ASSIGNEE; do
   if [[ -z "${!v:-}" ]]; then warn "${v} is not set"; exit 1; fi
@@ -772,6 +773,79 @@ stop_sweep() {
   CUR_REF=""
 }
 
+# Stops the Claude run started by run_claude. timeout runs claude in its own process group and forwards signals to
+# it, so claude and anything it started (test runners, builds) all get the TERM; KILL the group if it hasn't gone.
+kill_claude() { # run_claude-subshell-pid seconds-to-wait
+  local pid=$1 tpid
+  tpid=$(pgrep -P "${pid}" -x timeout | head -n1)
+  [[ -n "${tpid}" ]] && kill -TERM "${tpid}" 2>/dev/null
+  for _ in $(seq "$2"); do kill -0 "${pid}" 2>/dev/null || break; sleep 1; done
+  [[ -n "${tpid}" ]] && kill -KILL -- "-${tpid}" 2>/dev/null
+}
+
+# --- Shutdown and restart ----------------------------------------------------------
+# A node drain (Talos cordons and drains a node before an upgrade or reboot), a node shutdown or a rolling restart
+# sends the worker SIGTERM. Letting the run carry on until the grace period ran out got it killed part-way, and the
+# issue started over from scratch. Instead a running Claude run is stopped at once and saved to be carried on in the
+# same session after the restart. The worktree and Claude's saved sessions are on the workspace volume, so both
+# survive; uncommitted changes are left in the worktree as they are. Nothing slow happens here (no commit, no push):
+# a node's graceful shutdown leaves ordinary pods 20s (Talos: shutdownGracePeriod 30s minus 10s for critical pods).
+#   * issue runs (new issue, answered question, review fixes, turn-limit and STATUS resumes): the issue's state file
+#     becomes phase "suspended", the issue stays claude-wip, and resume_suspended carries it on after the restart
+#   * PR fix rounds: the PR watch's state file gets an "interrupted" mark, and check_pr re-runs the round in the
+#     session that was cut off, counting the commits made before the shutdown as part of the round
+# CUR_KIND (issue or pr) and the rest of what is saved are set by start_task, resume_task, resume_suspended and check_pr.
+CUR_KIND=""; CUR_BRANCH=""; CUR_BASE=""; CUR_STATE_FILE=""; CUR_FIX_BEFORE=""
+
+suspend_run() { # issue-worktree prompt resume-session-id [run_claude-subshell-pid]
+  local dir=$1 prompt=$2 sid=$3 pid=${4:-} repo num key latest
+  repo="${CUR_REF%#*}"; num="${CUR_REF##*#}"
+  key=$(key_for "${repo}" "${num}")
+  log_event warn suspend "Shutting down; suspending the Claude run${CUR_PHASE:+ (${CUR_PHASE})} to carry on after the restart"
+  if [[ -n "${pid}" ]]; then
+    kill_claude "${pid}" 10
+    # A resumed session can be given a new id, so take the latest one from the transcript
+    latest=$(jq -Rrn '[inputs | fromjson? | .session_id? // empty] | last // ""' "${RESULT_LOG}" 2>/dev/null)
+    [[ -n "${latest}" ]] && sid="${latest}"
+  fi
+  # The pre-PR reviewer is a separate, read-only session: the author's session is carried on instead, the
+  # review is run again (REVIEW_DONE is still false), and the reviewer's prompt is no use to the author
+  if [[ -n "${EXTRA_DISALLOWED:-}" ]]; then
+    sid="${SID:-}"; prompt=""
+    restore_trail_stop_hook "${dir}"
+  fi
+
+  case "${CUR_KIND}" in
+    issue)
+      jq -n --arg repo "${repo}" --arg num "${num}" --arg branch "${CUR_BRANCH}" --arg base "${CUR_BASE}" \
+        --arg sid "${sid}" --arg prompt "${prompt}" --arg phase "${CUR_PHASE:-}" --arg now "$(now_iso)" \
+        --arg progress "$([[ -n "${pid}" ]] && echo "${PROGRESS_ID:-}")" --arg trusted "${TRUSTED_USER}" \
+        --arg rdone "${REVIEW_DONE}" --arg rtext "${REVIEW_TEXT}" --arg rresp "${REVIEW_RESPONSE}" \
+        --arg rverdict "${REVIEW_VERDICT}" --arg rfrom "${REVIEW_FIX_FROM}" \
+        '{phase: "suspended", repo: $repo, num: ($num | tonumber), branch: $branch, base: $base, session_id: $sid,
+          prompt: $prompt, interrupted_phase: $phase, suspended_at: $now, progress_id: $progress, trusted: $trusted,
+          review: {done: ($rdone == "true"), text: $rtext, response: $rresp, verdict: $rverdict, fix_from: $rfrom}}' \
+        > "${STATE_ROOT}/${key}.json.tmp" && mv -f "${STATE_ROOT}/${key}.json.tmp" "${STATE_ROOT}/${key}.json"
+      ;;
+    pr)
+      update_state "${CUR_STATE_FILE}" --arg sid "${sid}" --arg before "${CUR_FIX_BEFORE}" --arg now "$(now_iso)" \
+        '.interrupted = {session_id: (if $sid == "" then .session_id else $sid end), before: $before, at: $now}'
+      ;;
+    *) warn "Nothing to save the run against; the issue will be re-queued after the restart" ;;
+  esac
+  [[ -n "${pid}" ]] && edit_progress "${repo}" "$(progress_body "${RESULT_LOG}" "Paused: \`${WORKER}\` is shutting down (node drain, reboot or restart); it will carry on from here once it is back")"
+  set_status stopped suspended
+  event worker_stop "Worker stopped (Claude run suspended)"
+  exit 0
+}
+
+# True if this pod's node is cordoned: a drain (for a Talos upgrade or reboot) is about to evict the pod, so no
+# new issue should be started here. Work already saved on this pod (questions, PR watches) carries on.
+node_cordoned() {
+  [[ -n "${NODE_NAME:-}" ]] || return 1
+  [[ $(kubectl get node "${NODE_NAME}" -o jsonpath='{.spec.unschedulable}' 2>/dev/null) == "true" ]]
+}
+
 # Runs Claude in the background while keeping a progress comment on issue/PR <num> up to date.
 # Sets RESULT_LOG, PROGRESS_ID and RC.
 # Headless runs can't accept the workspace trust dialog, and Claude checks trust against the main clone
@@ -867,6 +941,8 @@ restore_trail_stop_hook() { # worktree
 
 run_claude() { # repo issue-or-pr-num worktree prompt [session-id-to-resume] [progress-comment-id-to-reuse] [also-post-progress-on-num]
   local repo=$1 num=$2 dir=$3 prompt=$4 resume=${5:-} reuse=${6:-} mirror=${7:-} alerts_file
+  # SIGTERM arrived between runs (e.g. while a PR was being opened): save this run without starting it
+  (( stopping )) && suspend_run "${dir}" "$4" "${resume}"
   trust_repo "${repo}"
   alerts_file=$(write_alerts_file "${repo}")
   [[ -n "${alerts_file}" ]] && prompt+="
@@ -907,19 +983,16 @@ The repo's open Dependabot and code scanning alerts, refreshed just now, are in 
         fi
     exit "${PIPESTATUS[1]}"
   ) &
-  local pid=$! tpid
+  local pid=$!
   while kill -0 "${pid}" 2>/dev/null; do
-    sleep "${PROGRESS_INTERVAL}" & wait $!
+    # SIGTERM cuts the wait short, so a shutdown suspends the run straight away
+    (( stopping )) || { sleep "${PROGRESS_INTERVAL}" & wait $!; }
+    (( stopping )) && kill -0 "${pid}" 2>/dev/null && suspend_run "${dir}" "$4" "${resume}" "${pid}"
     kill -0 "${pid}" 2>/dev/null || break
     if stop_requested "${CUR_REF%#*}" "${CUR_REF##*#}"; then
       log_event warn stop_requested "claude-stop label found; stopping the Claude run"
       STOP_REQUESTED=1
-      # timeout runs claude in its own process group and forwards signals to it, so claude and anything it
-      # started (test runners, builds) all get the TERM; KILL the group if it hasn't gone after 15s.
-      tpid=$(pgrep -P "${pid}" -x timeout | head -n1)
-      [[ -n "${tpid}" ]] && kill -TERM "${tpid}" 2>/dev/null
-      for _ in $(seq 15); do kill -0 "${pid}" 2>/dev/null || break; sleep 1; done
-      [[ -n "${tpid}" ]] && kill -KILL -- "-${tpid}" 2>/dev/null
+      kill_claude "${pid}" 15
       break
     fi
     edit_progress "${repo}" "$(progress_body "${RESULT_LOG}" "Working${CUR_PHASE:+ (${CUR_PHASE})}")"
@@ -1552,6 +1625,7 @@ scratch files or code that doesn't pass lint or tests yet. Check what is there, 
   issue=$(issue_text "${repo}" "${num}")
   set_linked_context "${repo}" "${num}" "${issue}" "$(jq -r '.parent.body // ""' <<<"${tree}")"
 
+  CUR_KIND=issue; CUR_BRANCH="${branch}"; CUR_BASE="${base}"
   run_claude "${repo}" "${num}" "${dir}" "You are working in a git worktree of ${repo} on branch ${branch}. Resolve GitHub issue #${num}, shown below.
 
 ${RULES}
@@ -1599,6 +1673,7 @@ resume_task() { # state-file
   event answer "Answer received from ${TRUSTED_USER}; resuming session ${sid}"
   CUR_PHASE="answer"
   relabel "${repo}" "${num}" claude-question claude-wip
+  CUR_KIND=issue; CUR_BRANCH="${branch}"; CUR_BASE="${base}"
   run_claude "${repo}" "${num}" "${TREE_ROOT}/$(key_for "${repo}" "${num}")" "@${TRUSTED_USER} replied on the issue:
 
 ${replies}$(reply_images "${repo}" "${num}" "${asked}")
@@ -1608,6 +1683,68 @@ Continue the task with this answer. The same rules apply, including ending with 
 ${RULES}
 
 $(pr_instructions "${TREE_ROOT}/$(key_for "${repo}" "${num}")" "${num}")" "${sid}"
+  handle_result "${repo}" "${num}" "${branch}" "${base}"
+  return 0
+}
+
+# Carries on an issue run that a shutdown suspended (see suspend_run), in the same session and worktree.
+# Returns 0 only if Claude was run.
+resume_suspended() { # state-file
+  local sf=$1 st repo num branch base sid prompt key dir info note full
+  st=$(cat "${sf}")
+  repo=$(jq -r .repo <<<"${st}"); num=$(jq -r .num <<<"${st}"); branch=$(jq -r .branch <<<"${st}")
+  base=$(jq -r .base <<<"${st}"); sid=$(jq -r '.session_id // ""' <<<"${st}"); prompt=$(jq -r '.prompt // ""' <<<"${st}")
+  REVIEW_DONE=$(jq -r '.review.done // false' <<<"${st}"); REVIEW_TEXT=$(jq -r '.review.text // ""' <<<"${st}")
+  REVIEW_RESPONSE=$(jq -r '.review.response // ""' <<<"${st}"); REVIEW_VERDICT=$(jq -r '.review.verdict // ""' <<<"${st}")
+  REVIEW_FIX_FROM=$(jq -r '.review.fix_from // ""' <<<"${st}")
+  TRUSTED_USER=$(jq -r '.trusted // env.ASSIGNEE' <<<"${st}")
+  CUR_REF="${repo}#${num}"
+  key=$(key_for "${repo}" "${num}")
+  dir="${TREE_ROOT}/${key}"
+
+  info=$(gh issue view "${num}" --repo "${repo}" --json state,labels 2>/dev/null) || return 1
+  if [[ $(jq -r .state <<<"${info}") != "OPEN" ]] || ! jq -e '.labels | any(.name == "claude-wip")' <<<"${info}" >/dev/null; then
+    event dropped "Closed or no longer claude-wip while suspended; dropping it"
+    cleanup "${repo}" "${num}" "${branch}"
+    return 1
+  fi
+  if [[ ! -d "${dir}" ]]; then
+    warn "Suspended, but its worktree is gone; re-queueing"
+    rm -f "${sf}"
+    relabel "${repo}" "${num}" claude-wip "${TRIGGER_LABEL}"
+    post_comment "${repo}" "${num}" "${BOT} \`${WORKER}\` restarted mid-task and lost its worktree, so this has been re-queued." >/dev/null
+    return 1
+  fi
+
+  resolve_model "${repo}" "${num}"
+  event resume_suspended "Carrying on the run suspended at $(jq -r .suspended_at <<<"${st}") ($(jq -r '.interrupted_phase // "?"' <<<"${st}"))${sid:+, session ${sid}}"
+  note="The worker running this task was shut down while you were working (a node drain, a node reboot or a restart), and you have been resumed in the same worktree on \`${WORKER}\`.
+Your last command may have been cut off part-way. Anything running in the background is gone, /tmp was emptied, and Docker containers, images and volumes are gone too (they are node-local). Uncommitted changes in the worktree were kept as they were.
+Check where you had got to (git status, git log) and carry on from there; don't start over. When you finish, end your final message with a STATUS line as instructed earlier."
+  if [[ -z "${sid}" ]]; then
+    # Cut off before Claude had a session: run the original request as a fresh session
+    full="${prompt}
+
+Note: an earlier attempt at this was cut off by a restart before it got going. The worktree may already have some changes from it."
+  elif [[ -z "${prompt}" ]]; then
+    full="${note}
+
+You had finished, and a separate session was reviewing your work when the shutdown happened. Don't change anything now: reply again with your final summary, ending with the same STATUS line. The review will be run again."
+  else
+    full="${note}
+
+For reference, this is the request you were working on. Carry on with it; don't start it over.
+
+---
+
+${prompt}"
+  fi
+  # Removed up front, so a result that leaves no state of its own (e.g. a failed push) isn't resumed again.
+  # A second shutdown writes it again.
+  rm -f "${sf}"
+  CUR_KIND=issue; CUR_BRANCH="${branch}"; CUR_BASE="${base}"
+  CUR_PHASE="resumed after restart"
+  run_claude "${repo}" "${num}" "${dir}" "${full}" "${sid}" "$(jq -r '.progress_id // ""' <<<"${st}")"
   handle_result "${repo}" "${num}" "${branch}" "${base}"
   return 0
 }
@@ -1715,8 +1852,10 @@ check_pr() { # state-file
   paused=$(jq -r .paused "${sf}")
   TRUSTED_USER=$(jq -r '.trusted // env.ASSIGNEE' "${sf}")
   CUR_REF="${repo}#${num}"
-  local dir
+  local dir interrupted
   dir="${TREE_ROOT}/$(key_for "${repo}" "${num}")"
+  # A fix round cut off by a shutdown (see suspend_run) is run again in the session that was cut off
+  interrupted=$(jq -c '.interrupted // empty' "${sf}")
 
   local info
   local err
@@ -1782,6 +1921,12 @@ The PR no longer merges cleanly into ${base}. The latest origin/${base} has alre
 "
     new_conflict="${head}"
   fi
+  if [[ -z "${sections}" && -n "${interrupted}" ]]; then
+    sections="## Unfinished fix round
+The fix round you were working on was cut off before it finished, and what prompted it no longer applies. Finish and commit whatever is still worth keeping from it.
+
+"
+  fi
   if [[ -z "${sections}" ]]; then
     (( pending == 0 )) && try_automerge "${sf}" "${info}"
     return 1
@@ -1805,8 +1950,23 @@ The PR no longer merges cleanly into ${base}. The latest origin/${base} has alre
   if git -C "${dir}" merge-base --is-ancestor HEAD "origin/${branch}" 2>/dev/null; then
     git -C "${dir}" merge -q --ff-only "origin/${branch}"
   fi
-  local before after
+  local before after resumed_note=""
   before=$(git -C "${dir}" rev-parse HEAD)
+  if [[ -n "${interrupted}" ]]; then
+    # Commits made before the shutdown belong to this round, so they are pushed and listed with it
+    if (( $(git -C "${dir}" rev-list --count "origin/${branch}..HEAD" 2>/dev/null || echo 0) > 0 )) \
+       && git -C "${dir}" merge-base --is-ancestor "$(jq -r .before <<<"${interrupted}")" HEAD 2>/dev/null; then
+      before=$(jq -r .before <<<"${interrupted}")
+    fi
+    sid=$(jq -r '.session_id // empty' <<<"${interrupted}"); sid="${sid:-$(jq -r .session_id "${sf}")}"
+    event resume_suspended "PR #${pr}: running the fix round cut off at $(jq -r .at <<<"${interrupted}") again, in session ${sid}"
+    resumed_note="You were working on this when the worker was shut down (a node drain, a node reboot or a restart), and you have been resumed in the same worktree on \`${WORKER}\`.
+Your last command may have been cut off part-way. Anything running in the background is gone, /tmp was emptied, and Docker containers, images and volumes are gone too. Uncommitted changes were kept, and nothing from this round has been pushed yet.
+Check where you had got to (git status, git log) and carry on from there; don't start over.
+
+"
+  fi
+  CUR_KIND=pr; CUR_STATE_FILE="${sf}"; CUR_FIX_BEFORE="${before}"
 
   event fix_round "PR #${pr}: fix round ${rounds} for:$([[ -n "${feedback}" ]] && echo " review feedback")$([[ "${ci_round}" == "true" ]] && echo " failing checks")$([[ "${new_conflict}" != "${conflict_sha}" ]] && echo " merge conflict")"
   # Progress and results go where the request came from: the issue for comments made there, the PR for
@@ -1822,7 +1982,7 @@ The PR no longer merges cleanly into ${base}. The latest origin/${base} has alre
   else
     CUR_PHASE="PR #${pr} fix round ${rounds}"
   fi
-  run_claude "${repo}" "${targets[0]}" "${dir}" "Your pull request #${pr} for issue #${num} (branch ${branch}) needs attention:
+  run_claude "${repo}" "${targets[0]}" "${dir}" "${resumed_note}Your pull request #${pr} for issue #${num} (branch ${branch}) needs attention:
 
 ${sections}
 Fix these in this worktree and commit the fixes. Do not push; that is handled for you.
@@ -1896,7 +2056,7 @@ ${RULES}" "${SID}" "${PROGRESS_ID}"
 
   update_state "${sf}" --arg since "${since}" --arg ci "${new_ci}" --argjson cichecks "${new_ci_checks}" --arg conflict "${new_conflict}" \
     --arg sid "${SID:-${sid}}" --argjson rounds "${rounds}" \
-    '.handled_at = $since | .ci_sha = $ci | .ci_checks = $cichecks | .conflict_sha = $conflict | .session_id = $sid | .fix_rounds = $rounds | .paused = false'
+    '.handled_at = $since | .ci_sha = $ci | .ci_checks = $cichecks | .conflict_sha = $conflict | .session_id = $sid | .fix_rounds = $rounds | .paused = false | del(.interrupted)'
   return 0
 }
 
@@ -2063,6 +2223,11 @@ for repo in ${REPOS}; do
     CUR_REF="${repo}#${num}"
     # A sub-issue sequence's parent stays claude-wip while it waits; it was never running
     [[ -f "${sf}" && $(jq -r '.phase // "question"' "${sf}") == "parent" ]] && continue
+    # Saved by suspend_run on the way down; the main loop carries it on in the same session
+    if [[ -f "${sf}" && $(jq -r '.phase // "question"' "${sf}") == "suspended" ]]; then
+      event resume_pending "Suspended by a shutdown; will carry on from where it stopped"
+      continue
+    fi
     if [[ -f "${sf}" && $(jq -r '.phase // "question"' "${sf}") == "question" ]]; then
       warn "Interrupted while resuming; back to waiting on its question"
       relabel "${repo}" "${num}" claude-wip claude-question
@@ -2076,10 +2241,12 @@ done
 
 CUR_REF=""
 was_idle=0
+cordon_logged=0
 while (( ! stopping )); do
   did_work=0
   CUR_REF=""
   CUR_PHASE=""
+  CUR_KIND=""
   LINKED_FOR=""
   STOP_REQUESTED=0
   rotate_logs
@@ -2092,11 +2259,18 @@ while (( ! stopping )); do
     [[ -e "${sf}" ]] || continue
     case $(jq -r '.phase // "question"' "${sf}") in
       pr) check_pr "${sf}" && { did_work=1; break; } ;;
+      suspended) resume_suspended "${sf}" && { did_work=1; break; } ;;
       parent) check_parent "${sf}" ;;
       *)  resume_task "${sf}" && { did_work=1; break; } ;;
     esac
   done
-  if (( ! did_work )); then
+  if (( ! did_work )) && node_cordoned; then
+    # Another worker takes the queued issues; this pod is about to be drained
+    (( cordon_logged )) || event cordoned "Node ${NODE_NAME} is cordoned; not starting new issues until it is uncordoned"
+    cordon_logged=1
+  elif (( ! did_work )); then
+    (( cordon_logged )) && event uncordoned "Node ${NODE_NAME} is schedulable again; taking new issues"
+    cordon_logged=0
     # Oldest queued issue first, skipping any another worker has just claimed
     for repo in ${REPOS}; do
       for num in $(gh issue list --repo "${repo}" --label "${TRIGGER_LABEL}" --assignee "${ASSIGNEE}" --state open \

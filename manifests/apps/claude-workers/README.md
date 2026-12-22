@@ -68,7 +68,22 @@ On each poll, the worker checks its waiting issues first. Once **the person who 
 * Closing the issue or removing the `claude-question` label cancels the task
 * Re-adding the `claude` label starts the issue over from scratch
 
-If a pod restarts mid-task, the issue is re-queued on startup. An issue that was mid-resume goes back to waiting on its question.
+If a pod restarts mid-task without warning (a crash, an OOM kill), the issue is re-queued on startup. An issue that was mid-resume goes back to waiting on its question. A shutdown the worker is told about is handled better: see [Node shutdowns and restarts](#node-shutdowns-and-restarts).
+
+## Node shutdowns and restarts
+A node drain (Talos cordons and drains a node before an upgrade or reboot), a node's graceful shutdown and a rolling restart all send the worker SIGTERM. A Claude run in progress is then **suspended straight away** rather than left to run until the grace period ends and it is killed part-way:
+
+1. Claude and everything it started are stopped (TERM, then KILL after 10s)
+2. The session ID, the request it was working on and the review state are saved in the issue's state file as phase `suspended`. For a PR fix round, the PR watch is marked `interrupted` instead. The worktree is left exactly as it was, uncommitted changes included: it and Claude's saved sessions are on the workspace volume, which survives the restart. Nothing is committed or pushed, since a node shutdown leaves ordinary pods only 20s (Talos' kubelet `shutdownGracePeriod` of 30s, minus 10s for critical pods)
+3. The progress comment says the run is paused, and the worker exits
+
+When the pod comes back (under the same name, with the same volume), the issue is still `claude-wip`, and the worker resumes the **same session** in the same worktree. Claude is told it was cut off, that background processes, `/tmp` and Docker state (node-local) are gone, and to carry on from where it was. The request it was working on is repeated for reference. An interrupted fix round is run again in the session that was cut off, and commits made before the shutdown are pushed with it. Some edge cases:
+* Cut off before Claude had a session: the original request is run again in a new session
+* Cut off during the pre-PR [code review](#code-review-before-the-pr): the author's session is resumed for its summary, and the review is run again
+* Closed, un-labelled or `claude-stop`ped while suspended: dropped as usual
+* SIGTERM between runs (opening a PR, say): that work finishes first, within the 10-minute grace period, and the next Claude run is saved without being started
+
+While its node is cordoned, a worker also stops **starting new issues** (other workers take them), so it doesn't start one just before it is drained. Its questions and PR watches carry on. This reads the node's `spec.unschedulable`, through `NODE_NAME` from the downward API and the existing read-only access to nodes.
 
 ## PR watching
 While the issue is labelled `claude-pr`, the worker checks the PR on every poll. It looks for:
@@ -125,7 +140,7 @@ Renovate tracks the versions in the [Dockerfile](image/Dockerfile) (through the 
 * Updates are grouped in one `claude-workers` PR, with major versions in a separate one. None are automerged.
 * `kubectl` and `talosctl` get their own PRs, with minor versions separate from patches, because they have to suit the cluster's versions.
 * After merging a change to the Dockerfile, [build the image](#building-the-image). Merging doesn't rebuild it.
-* Merging a dind update restarts the workers through ArgoCD, which cuts short any run that needs more than the 10-minute grace period.
+* Merging a dind update restarts the workers through ArgoCD. Running Claude runs are [suspended and carried on](#node-shutdowns-and-restarts) after the restart.
 
 ## Building the image
 The `claude-workers-build` CronJob ([cronjob-build.yaml](base/cronjob-build.yaml)) builds [image/Dockerfile](image/Dockerfile) in the cluster with [Kaniko](https://github.com/osscontainertools/kaniko), pushes it to `registry.laskonet.com/claude-worker` as `:latest` and `:<claude-code version>-<git sha>`, and restarts the workers. It is suspended, so it only runs when triggered by hand.
@@ -143,7 +158,7 @@ scripts/claude-workers-build.sh my-feature-branch
 scripts/claude-workers-build.sh -n                 # build and push only
 ```
 
-Workers restart one at a time and get 10 minutes to finish their current task, so a longer run is cut short and the whole restart can take over 40 minutes. A failed build leaves the workers alone and isn't retried. The pod and its logs are kept for a day. Only the restart step has a Kubernetes token ([rbac-build.yaml](base/rbac-build.yaml)), because the build runs the branch's Dockerfile and npm install scripts.
+Workers restart one at a time. A running Claude run is [suspended and carried on](#node-shutdowns-and-restarts) after the restart, so each worker stops within seconds unless it is in the middle of something else, like opening a PR (10-minute grace period). A failed build leaves the workers alone and isn't retried. The pod and its logs are kept for a day. Only the restart step has a Kubernetes token ([rbac-build.yaml](base/rbac-build.yaml)), because the build runs the branch's Dockerfile and npm install scripts.
 
 ## Setup
 1. **Build the image**. The workers can't start until it is in the registry. Once the app is deployed, use the [build job](#building-the-image), or build it from your own machine first:

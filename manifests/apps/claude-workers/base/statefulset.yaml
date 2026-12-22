@@ -20,7 +20,8 @@ spec:
     spec:
       serviceAccountName: claude-worker
       priorityClassName: low-priority
-      # Give an in-flight task a chance to finish before the pod is killed
+      # On SIGTERM a running Claude run is suspended within seconds and carried on after the restart (see
+      # suspend_run in worker.sh); the grace period is for whatever else is in flight, like opening a PR
       terminationGracePeriodSeconds: 600
       securityContext:
         runAsNonRoot: true
@@ -100,6 +101,11 @@ spec:
           value: /opt/worker:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         - name: DOCKER_HOST
           value: unix:///docker/docker.sock
+        # The worker stops starting new issues while its node is cordoned (about to be drained)
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
         envFrom:
         - configMapRef:
             name: env-vars
