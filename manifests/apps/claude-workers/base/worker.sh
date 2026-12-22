@@ -1953,11 +1953,16 @@ The fix round you were working on was cut off before it finished, and what promp
   local before after resumed_note=""
   before=$(git -C "${dir}" rev-parse HEAD)
   if [[ -n "${interrupted}" ]]; then
-    # Commits made before the shutdown belong to this round, so they are pushed and listed with it
-    if (( $(git -C "${dir}" rev-list --count "origin/${branch}..HEAD" 2>/dev/null || echo 0) > 0 )) \
-       && git -C "${dir}" merge-base --is-ancestor "$(jq -r .before <<<"${interrupted}")" HEAD 2>/dev/null; then
-      before=$(jq -r .before <<<"${interrupted}")
+    # Commits made before the shutdown belong to this round, so they are pushed and listed with it. `before` is
+    # also where the secret scan starts, so it is the point where HEAD and origin/<branch> split: that covers every
+    # commit the push sends, even if Claude rewrote its commits (e.g. reset --soft) before the shutdown. The commit
+    # saved at the shutdown isn't used for this; it may not be an ancestor any more. No split point: skip the round.
+    local mb
+    if ! mb=$(git -C "${dir}" merge-base "origin/${branch}" HEAD 2>/dev/null) || [[ -z "${mb}" ]]; then
+      log_event warn pr_check_failed "PR #${pr}: can't tell which commits of the interrupted fix round are unpushed; not running it"
+      return 1
     fi
+    before="${mb}"
     sid=$(jq -r '.session_id // empty' <<<"${interrupted}"); sid="${sid:-$(jq -r .session_id "${sf}")}"
     event resume_suspended "PR #${pr}: running the fix round cut off at $(jq -r .at <<<"${interrupted}") again, in session ${sid}"
     resumed_note="You were working on this when the worker was shut down (a node drain, a node reboot or a restart), and you have been resumed in the same worktree on \`${WORKER}\`.
