@@ -16,7 +16,7 @@ ARG KUSTOMIZE_VERSION=v5.8.3
 # renovate: datasource=github-releases depName=mikefarah/yq
 ARG YQ_VERSION=v4.55.1
 # renovate: datasource=github-releases depName=siderolabs/talos
-ARG TALOSCTL_VERSION=v1.14.9
+ARG TALOSCTL_VERSION=v1.15.0
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
