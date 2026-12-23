@@ -1,6 +1,6 @@
 image:
   repository: calibrain/shelfmark
-  tag: v1.8.0
+  tag: v1.9.0
   registry: ghcr.io
 extraLabels:
   appGroup: media-arr
