@@ -8,7 +8,7 @@ ARG CLAUDE_CODE_VERSION=2.1.354
 # renovate: datasource=npm depName=@trailhq/trail-code
 ARG TRAIL_CODE_VERSION=0.31.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-ARG KUBECTL_VERSION=v1.37.4
+ARG KUBECTL_VERSION=v1.38.0
 # renovate: datasource=github-releases depName=helm/helm
 ARG HELM_VERSION=v4.3.3
 # renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize/(?<version>v.+)$
