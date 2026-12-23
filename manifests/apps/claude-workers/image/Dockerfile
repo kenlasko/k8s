@@ -1,6 +1,6 @@
 # Claude worker image: Claude Code + Trail-code + gh + Node/Python toolchains + Kubernetes tooling + Docker CLI.
 # Build and push to the local registry with ./build-push.sh (--roll to restart the workers too)
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 
 # Renovate reads the "# renovate:" comments below to update these versions, so keep each one directly above its ARG
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
