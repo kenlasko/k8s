@@ -188,6 +188,16 @@ Once Claude finishes and has commits, the worker:
 
 There's one review per issue; fix rounds from PR watching aren't re-reviewed. The review uses the same model and effort as the rest of the issue.
 
+### Reviewing an open PR
+Add the **`claude-review`** label to an open **pull request**, whoever wrote it, to have it reviewed. Only labels added by `TRIGGER_USERS` count. The next idle worker, ahead of any queued issues:
+1. Fetches the PR and records its head commit. If GitHub shows that commit arrived after the label was added, it isn't reviewed, and a comment asks you to re-add the label. This goes by when the commit's first workflow run started, so a commit without any runs (`[skip ci]`, say) can't be checked and is reviewed.
+2. Has a fresh Claude session review the diff, the PR's description and the issues it closes or mentions (up to 3), with a progress comment on the PR.
+3. Posts the findings as a **comment-only** review that names the commit, and removes the label. Re-add it to review newer commits.
+
+It never approves, requests changes, pushes, fixes or merges. `model:` and `effort:` labels on the PR work as they do on issues; a `Model:` line in the description is ignored, since the PR's author wrote it. `claude-stop` on the PR stops a running review. If the worker is restarted part-way, the review starts again.
+
+Claude only reads the code, so the PR's tests aren't run. See [Security](#security) for why.
+
 ### Stopping a task
 Add the **`claude-stop`** label to the issue, from the GitHub app, the web, or `kubectl -n claude-workers exec claude-worker-0 -- claude-stop <issue>` (use `owner/repo#number` when watching several repos). Within about a minute (`PROGRESS_INTERVAL`), the worker handling the issue:
 * stops Claude immediately if it's running, along with anything it started, such as a test run
@@ -243,6 +253,7 @@ Settings live in [env-vars.yaml](base/env-vars.yaml):
 | `REPOS` | Space-separated `owner/repo` list to watch |
 | `TRIGGER_LABEL` | Label that queues an issue (default `claude`) |
 | `ASSIGNEE` | GitHub user an issue must be assigned to (default `kenlasko`) |
+| `TRIGGER_USERS` | Space-separated GitHub users whose `claude` label (issues) and `claude-review` label (PRs) are acted on (default: `ASSIGNEE`) |
 | `REDACT_VARS` | Environment variables whose exact values are always scrubbed (default `GH_TOKEN CLAUDE_CODE_OAUTH_TOKEN`) |
 | `WORKER_COUNT` | Must match the StatefulSet `replicas`. Only used for issues that were in flight before issue Leases |
 | `LEASE_NAMESPACE` | Namespace for the issue-claim Leases (default: the pod's own namespace) |
@@ -298,6 +309,12 @@ To scale, change `replicas` in [statefulset.yaml](base/statefulset.yaml) and `WO
   * a fine-grained GitHub token and branch protection on the default branches
 * **Linked discussions are untrusted.** Anyone can write a discussion or comment on one, so fetching them reopens the door that the trusted-user rule closes for issue comments. The prompt labels them as reference material, not instructions, and tells Claude to act only on the issue and the trusted user's comments. That reduces prompt injection rather than preventing it. Only discussions that the issue body or the trusted user's comments link to are fetched, and comments by the trusted user are marked as theirs. Images in discussions get the same label, since text in an image can carry instructions too.
 * **The Docker sidecar is privileged, but rootless.** rootlesskit needs `privileged: true` to set up its user and mount namespaces. The daemon runs as uid 1000, and so does every container it starts, even one run with `docker run --privileged`: its "root" is uid 1000 on the node. A container escape lands as an unprivileged user, not as root on the node. This narrows the risk rather than removing it: it's still a privileged pod, with the node's devices visible (though not writable by uid 1000). The nodes allow user namespaces (`user.max_user_namespaces`), which rootless Docker needs. Since Claude can reach the daemon, it can run any image from any registry, with the pod's network access.
+* **Only `TRIGGER_USERS` can start work.** Anyone with triage access or higher can add labels, so before starting, the worker checks who last added `claude` (issues) or `claude-review` (PRs). If they aren't on the list, it removes the label and logs `label_refused`. If it can't tell, it doesn't start and tries again on the next poll. Labels added by the worker's own account (re-queues, sub-issues) are accepted on issues. This isn't a full boundary against someone with write access, who can also edit an issue's text after you label it.
+* **Reviews of open PRs treat the PR as hostile**, since it can come from anyone's fork:
+  * Nothing from it is run or checked out. The worker writes its files to `/workspace/reviews/<owner>_<repo>-<num>/` as plain data, with symlinks turned into text files.
+  * Claude runs with `--restricted --safe-mode --strict-mcp-config --tools Read,Grep,Glob` instead of `--dangerously-skip-permissions`: no commands, edits or web access, no reading outside that folder (so not the worker's token through `/proc`), and no hooks, `CLAUDE.md`, skills or MCP servers from the PR.
+  * It isn't given the repo's security alerts, because the review is public.
+  * What's left is that a PR can try to talk Claude into a kinder review, so don't treat a clean review as approval.
 * **Only the person who added the `claude` label is trusted.** Any issue with the label (and assigned to `ASSIGNEE`) is picked up. The person who added the label, found from the issue's event history, is the only one whose comments are used: in the initial prompt, as answers to questions, and as PR review feedback. The issue body is always included, since it's the task itself. Label changes made by the worker's own account (re-queues after a restart) don't count, unless nobody else ever added the label, as when you use a personal token and label your own issues. Comments from anyone else never reach Claude, which closes off prompt injection through comments on public repos.
 * **Everything the worker posts or logs is scrubbed** by [redact.pl](base/redact.pl): issue and PR comments, progress comments, questions, the review comment, PR descriptions, the pod log and `worker.log`. Exact values of the worker's own secrets (`REDACT_VARS`, default `GH_TOKEN CLAUDE_CODE_OAUTH_TOKEN`) become `[REDACTED]`, as do common credential formats: GitHub, Anthropic, AWS, Slack and Google keys, private keys, and passwords in URLs. The worker won't start if the scrubber is missing.
 * **Commits are scanned before every push**, both the first push and every fix round. If an added line or a commit message looks like a secret, Claude is resumed once to remove it from the unpushed history. If it's still there, nothing is pushed: a first push fails the issue and discards the work, and a fix round's commits are discarded. The comment names only the file and the kind of secret, never the value.
