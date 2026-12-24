@@ -4,9 +4,9 @@ FROM node:24-bookworm-slim
 
 # Renovate reads the "# renovate:" comments below to update these versions, so keep each one directly above its ARG
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.357
+ARG CLAUDE_CODE_VERSION=2.1.358
 # renovate: datasource=npm depName=@trailhq/trail-code
-ARG TRAIL_CODE_VERSION=0.31.0
+ARG TRAIL_CODE_VERSION=0.32.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=v1.38.0
 # renovate: datasource=github-releases depName=helm/helm
