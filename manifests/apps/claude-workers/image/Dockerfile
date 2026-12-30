@@ -6,7 +6,7 @@ FROM node:24-bookworm-slim
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.358
 # renovate: datasource=npm depName=@trailhq/trail-code
-ARG TRAIL_CODE_VERSION=0.32.0
+ARG TRAIL_CODE_VERSION=0.34.1
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=v1.38.0
 # renovate: datasource=github-releases depName=helm/helm
