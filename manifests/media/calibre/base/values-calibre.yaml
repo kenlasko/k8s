@@ -21,7 +21,7 @@ resources:
     memory: 230Mi
   limits:
     # cpu: 1000m
-    memory: 600Mi
+    memory: 1Gi
 service:
   port: 8083
 httpRouteNameOverride: books.laskonet.com
