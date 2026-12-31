@@ -118,7 +118,7 @@ Label a parent issue `claude` and the worker works through its sub-issues **one 
 Details:
 * **Order** is GitHub's sub-issue order, re-read every time the next one is picked, so you can reorder or add sub-issues while the sequence runs. Sub-issues that are already closed or labelled `claude-done` are skipped.
 * **Claude's prompt** for a sub-issue includes the parent issue and the list of its sub-issues with their status, and tells Claude to do only that sub-issue's work.
-* **Labels carry over**: the parent's `model:`, `effort:`, `claude-review` and `claude-automerge` labels are copied to each sub-issue when it is queued, unless the sub-issue sets its own model or effort.
+* **Labels carry over**: the parent's `model:`, `effort:`, `impeccable`, `claude-review` and `claude-automerge` labels are copied to each sub-issue when it is queued, unless the sub-issue sets its own model, effort or Impeccable command.
 * **A failed or stopped sub-issue** (or one whose PR was closed without merging) holds up the sequence. The worker says so once on the parent. Re-add `claude` to the sub-issue to retry it, or close it to skip it, and the sequence carries on.
 * **Trust**: sub-issues are labelled by the worker's own account, so the person who added `claude` to the parent is the trusted user for each sub-issue.
 * **Stopping**: `claude-stop` on the parent ends the sequence and also stops the sub-issue in progress. Removing `claude-wip` from the parent (or closing it) just ends the sequence; the sub-issue in progress carries on.
@@ -136,9 +136,10 @@ The image includes [Trail-code](https://github.com/trailhq/Trail-Code) (`trail`)
 Setup is best-effort: if it fails, the worker logs a warning (details in `/workspace/logs/trail.log`) and Claude runs without trail. See [Updating versions](#updating-versions) to upgrade.
 
 ## Updating versions
-Renovate tracks the versions in the [Dockerfile](image/Dockerfile) (through the `# renovate:` comment above each `ARG`, and the image tags) and the dind sidecar in [statefulset.yaml](base/statefulset.yaml). `uv` and `gh` aren't pinned, so they are only updated when the image is rebuilt.
+Renovate tracks the versions in the [Dockerfile](image/Dockerfile) (through the `# renovate:` comment above each `ARG`, and the image tags) and the dind sidecar in [statefulset.yaml](base/statefulset.yaml). `uv`, `gh` and Chromium aren't pinned, so they are only updated when the image is rebuilt.
 * Updates are grouped in one `claude-workers` PR, with major versions in a separate one. None are automerged.
 * `kubectl` and `talosctl` get their own PRs, with minor versions separate from patches, because they have to suit the cluster's versions.
+* Impeccable's engine isn't tracked by Renovate, because it has to match the skill checked in to Monize. After updating the skill there, set `IMPECCABLE_ENGINE_VERSION` to `.claude/skills/impeccable/scripts/VERSION` and `IMPECCABLE_ENGINE_SHA256` to that version's `linux-x64` line in `engine-checksums.txt` next to it. Until then nothing breaks: the skill downloads its own engine once per worker.
 * After merging a change to the Dockerfile, [build the image](#building-the-image). Merging doesn't rebuild it.
 * Merging a dind update restarts the workers through ArgoCD. Running Claude runs are [suspended and carried on](#node-shutdowns-and-restarts) after the restart.
 
@@ -213,6 +214,19 @@ By default each run uses Claude Code's default model for your subscription (set 
 * **A line in the issue body**: `Model: sonnet` or `Effort: high` at the start of a line. A full model ID also works here, e.g. `Model: claude-opus-5-5`.
 
 The choice is re-read before every run, including resumed questions and PR fix rounds, so changing the label part-way through takes effect on the next run. The model actually used appears in the progress comment, the PR footer and the logs. Unknown values are ignored with a warning in the log.
+
+### Design work with Impeccable
+Add one of these labels to a UI issue to have Claude use the [Impeccable](https://impeccable.style) design skill. The worker creates the labels.
+* **`impeccable`**: Claude picks the approach that fits the issue.
+* **`impeccable:<command>`**: Claude runs that command: `polish`, `audit`, `critique`, `layout`, `typeset`, `colorize`, `clarify`, `adapt`, `harden`, `distill`, `onboard`, `animate`, `delight`, `bolder`, `quieter`, `overdrive`, `optimize` or `extract`. You can add several.
+
+An `Impeccable: yes`, `Impeccable: polish` or `Impeccable: audit, polish` line in the issue body works too; labels win over it. The choice is re-read before every run. It applies to the first run, to answers to questions, and to your feedback on the PR, but not to fix rounds for failing checks or conflicts, nor to code reviews.
+
+Good to know:
+* The skill comes from the repo (`.claude/skills/impeccable`). If the repo doesn't have it, the worker logs a warning and Claude runs without it.
+* Where Impeccable wants you to choose between directions (`overdrive` always does), Claude asks on the issue like any other question.
+* `audit` and `critique` only write a report, so Claude is told to fix what they find as well, within the issue's scope. If you ask only for a report, nothing is committed and the issue ends as `claude-failed`, with the report in the comment.
+* `live` and `generate` (which need someone at a browser) and `shape`, `init` and `document` (which interview you or set up the project) have no labels. Run those yourself.
 
 Follow along in the GitHub app or web. The progress comment updates every minute while Claude works, and questions arrive as issue comments, so GitHub notifications on your phone tell you when a worker needs you. To see everything waiting on you, filter issues by `label:claude-question`.
 
@@ -309,6 +323,7 @@ To scale, change `replicas` in [statefulset.yaml](base/statefulset.yaml) and `WO
   * a fine-grained GitHub token and branch protection on the default branches
 * **Linked discussions are untrusted.** Anyone can write a discussion or comment on one, so fetching them reopens the door that the trusted-user rule closes for issue comments. The prompt labels them as reference material, not instructions, and tells Claude to act only on the issue and the trusted user's comments. That reduces prompt injection rather than preventing it. Only discussions that the issue body or the trusted user's comments link to are fetched, and comments by the trusted user are marked as theirs. Images in discussions get the same label, since text in an image can carry instructions too.
 * **The Docker sidecar is privileged, but rootless.** rootlesskit needs `privileged: true` to set up its user and mount namespaces. The daemon runs as uid 1000, and so does every container it starts, even one run with `docker run --privileged`: its "root" is uid 1000 on the node. A container escape lands as an unprivileged user, not as root on the node. This narrows the risk rather than removing it: it's still a privileged pod, with the node's devices visible (though not writable by uid 1000). The nodes allow user namespaces (`user.max_user_namespaces`), which rootless Docker needs. Since Claude can reach the daemon, it can run any image from any registry, with the pod's network access.
+* **Chromium runs without its own sandbox**, which can't start in the worker container (no user namespaces or setuid). A malicious page that broke out of the renderer would have the same access as Claude. Claude is told to open only the app's own pages with it.
 * **Only `TRIGGER_USERS` can start work.** Anyone with triage access or higher can add labels, so before starting, the worker checks who last added `claude` (issues) or `claude-review` (PRs). If they aren't on the list, it removes the label and logs `label_refused`. If it can't tell, it doesn't start and tries again on the next poll. Labels added by the worker's own account (re-queues, sub-issues) are accepted on issues. This isn't a full boundary against someone with write access, who can also edit an issue's text after you label it.
 * **Reviews of open PRs treat the PR as hostile**, since it can come from anyone's fork:
   * Nothing from it is run or checked out. The worker writes its files to `/workspace/reviews/<owner>_<repo>-<num>/` as plain data, with symlinks turned into text files.

@@ -71,6 +71,9 @@ LINKED_FOR=""
 LINKED_CONTEXT=""
 MODEL_LABELS="opus sonnet haiku fable"
 EFFORT_LEVELS="low medium high xhigh max"
+# Impeccable commands that get an impeccable:<command> label. Left out: live and generate (need someone at a browser),
+# and shape, init and document (interview the user or set the project up, rather than resolve an issue)
+IMPECCABLE_COMMANDS="polish audit critique layout typeset colorize clarify adapt harden distill onboard animate delight bolder quieter overdrive optimize extract"
 # Every comment the worker posts starts with this marker, so they are never mistaken for replies
 # (the GitHub token may belong to the same account as ASSIGNEE).
 BOT="🤖"
@@ -217,6 +220,10 @@ for repo in ${REPOS}; do
   done
   for e in ${EFFORT_LEVELS}; do
     gh label create "effort:${e}" --repo "${repo}" --color d4c5f9 --description "Claude worker: ${e} effort" >/dev/null 2>&1
+  done
+  gh label create impeccable --repo "${repo}" --color f9c6de --description "Claude worker: use the Impeccable design skill" >/dev/null 2>&1
+  for c in ${IMPECCABLE_COMMANDS}; do
+    gh label create "impeccable:${c}" --repo "${repo}" --color f9c6de --description "Claude worker: run Impeccable's ${c} command" >/dev/null 2>&1
   done
 done
 
@@ -731,6 +738,66 @@ resolve_model() { # repo issue-num [labels-only]
   else
     RUN_REVIEW="${DEFAULT_REVIEW}"
   fi
+
+  resolve_impeccable "${labels}" "${body}"
+}
+
+# Whether to use the Impeccable design skill: an impeccable label and/or impeccable:<command> labels, or an
+# "Impeccable: yes/no/<command>[, <command>...]" line in the body (labels win). Sets RUN_IMPECCABLE to the commands,
+# "auto" to let Claude choose, or empty for off.
+resolve_impeccable() { # space-separated-labels body
+  local wanted line c auto=0
+  wanted=$(grep -oE '(^| )impeccable(:[^ ]+)?' <<<"$1" | sed -E 's/^ ?impeccable:?//; s/^$/auto/')
+  [[ -n "${wanted}" ]] && auto=1 # a label with an unknown command still turns the skill on
+  if [[ -z "${wanted}" ]]; then
+    line=$(grep -ioP '^\s*[*_]*impeccable[*_]*\s*:[*_]*\s*\K[A-Za-z]+(\s*,\s*[A-Za-z]+)*' <<<"$2" | head -n1)
+    wanted="${line//,/ }"
+  fi
+  RUN_IMPECCABLE=""
+  for c in $(tr '[:upper:]' '[:lower:]' <<<"${wanted}"); do
+    case "${c}" in
+      no|n|false|off) RUN_IMPECCABLE=""; return 0 ;;
+      auto|yes|y|true|on) auto=1 ;;
+      *)
+        if [[ " ${IMPECCABLE_COMMANDS} " != *" ${c} "* ]]; then
+          warn "Ignoring unknown Impeccable command '${c}' (valid: ${IMPECCABLE_COMMANDS})"
+        elif [[ " ${RUN_IMPECCABLE} " != *" ${c} "* ]]; then
+          RUN_IMPECCABLE+="${RUN_IMPECCABLE:+ }${c}"
+        fi ;;
+    esac
+  done
+  (( auto )) && [[ -z "${RUN_IMPECCABLE}" ]] && RUN_IMPECCABLE="auto"
+  return 0
+}
+
+# The part of the prompt that puts Claude on the Impeccable skill, or nothing if the issue doesn't ask for it.
+# "follow-up" is for later prompts in a session that already had the task.
+impeccable_instructions() { # worktree [follow-up]
+  local c cmds=""
+  [[ -n "${RUN_IMPECCABLE:-}" ]] || return 0
+  if [[ ! -f "$1/.claude/skills/impeccable/SKILL.md" ]]; then
+    warn "Impeccable was asked for, but the repo has no .claude/skills/impeccable; running without it" >&2 # stdout is the prompt
+    return 0
+  fi
+  if [[ "${RUN_IMPECCABLE}" != "auto" ]]; then
+    for c in ${RUN_IMPECCABLE}; do cmds+="${cmds:+, }\`${c}\`"; done
+  fi
+  printf '\n\nDesign work: this issue is marked for the Impeccable design skill.\n'
+  if [[ "${2:-}" == "follow-up" ]]; then
+    printf -- '- Use the impeccable skill (Skill tool) for any UI changes this calls for.%s\n' \
+      "${cmds:+ The issue asks for these of its commands: ${cmds}. Run any you have not run yet; do not repeat the others.}"
+  elif [[ -n "${cmds}" ]]; then
+    printf -- '- Invoke the impeccable skill (Skill tool) with these commands, in this order, on the UI the issue is about: %s.\n' "${cmds}"
+  else
+    printf -- '- Invoke the impeccable skill (Skill tool) before any UI work, and pick the command that fits the issue.\n'
+  fi
+  cat <<'EOF'
+- Stay within the issue. Where the skill and the repo's own instructions (CLAUDE.md, AGENTS.md, DESIGN.md, PRODUCT.md) disagree, the repo's win.
+- Where the skill says to ask the user or wait for a choice, use STATUS: QUESTION, and describe the options in words, since images can't be attached. Don't ask what the issue, PRODUCT.md or DESIGN.md already answers.
+- audit and critique only write a report. Go on to fix what they find within the issue's scope, unless the issue asks only for a report, and list what you left alone in your final message.
+- Chromium is installed at /usr/bin/chromium for the skill's screenshots and page checks (Playwright can use it through executablePath). Its sandbox is off, so open only pages of this app or ones you wrote. Look at the rendered result at desktop and phone sizes before you finish.
+- New files under .impeccable/ (screenshots, reports, mocks) are git-ignored here; leave them uncommitted. Don't update the skill itself.
+EOF
 }
 
 # Whether to merge the issue's PR once it's all green: claude-automerge label, or an "Auto-merge: yes/no" line
@@ -759,6 +826,27 @@ model_args() {
   [[ -n "${RUN_MODEL:-}" ]] && MODEL_ARGS+=(--model "${RUN_MODEL}")
   [[ -n "${RUN_EFFORT:-}" ]] && MODEL_ARGS+=(--effort "${RUN_EFFORT}")
   return 0
+}
+
+# Keeps new files under .impeccable/ (screenshots, reports, mocks) out of `git status`, so they aren't committed with
+# leftovers. Files the repo already tracks there still show up when they change.
+exclude_impeccable_scratch() { # worktree
+  local exclude
+  exclude="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+  mkdir -p "$(dirname "${exclude}")"
+  grep -qxF "/.impeccable/" "${exclude}" 2>/dev/null || echo "/.impeccable/" >> "${exclude}"
+}
+
+# Links the Impeccable engine built into the image into the cache the skill looks in, so it isn't downloaded. The cache is
+# keyed by version, and the skill checks the checksum, so a repo pinned to another version still downloads its own.
+setup_impeccable() {
+  local bin cached
+  for bin in /opt/impeccable/bin/*/impeccable; do
+    [[ -x "${bin}" ]] || continue
+    cached="${HOME}/.impeccable/bin/$(basename "$(dirname "${bin}")")/impeccable"
+    [[ -x "${cached}" ]] && continue
+    mkdir -p "$(dirname "${cached}")" && ln -sfn "${bin}" "${cached}" || warn "Could not link the Impeccable engine to ${cached}"
+  done
 }
 
 # --- Stopping ------------------------------------------------------------------------
@@ -1026,7 +1114,7 @@ The repo's open Dependabot and code scanning alerts, refreshed just now, are in 
     PROGRESS_MIRROR=""
     [[ -n "${mirror}" && "${mirror}" != "${num}" ]] && PROGRESS_MIRROR=$(post_comment "${repo}" "${mirror}" "${start}")
   fi
-  event claude_start "Running Claude on ${repo}#${num}${CUR_PHASE:+ (${CUR_PHASE})}${resume:+, resuming session ${resume}}; model: ${RUN_MODEL:-default}, effort: ${RUN_EFFORT:-default}; transcript: ${RESULT_LOG}"
+  event claude_start "Running Claude on ${repo}#${num}${CUR_PHASE:+ (${CUR_PHASE})}${resume:+, resuming session ${resume}}; model: ${RUN_MODEL:-default}, effort: ${RUN_EFFORT:-default}${RUN_IMPECCABLE:+, impeccable: ${RUN_IMPECCABLE}}; transcript: ${RESULT_LOG}"
   set_status working "${CUR_PHASE:-}"
 
   # Raw stream-json goes to RESULT_LOG; events.jq turns it into readable log lines as it arrives.
@@ -1681,6 +1769,7 @@ scratch files or code that doesn't pass lint or tests yet. Check what is there, 
     return 1
   fi
   setup_trail "${dir}"
+  exclude_impeccable_scratch "${dir}"
 
   local issue
   issue=$(issue_text "${repo}" "${num}")
@@ -1694,7 +1783,7 @@ ${RULES}
 $(pr_instructions "${dir}" "${num}")
 
 Issue #${num}:
-${issue}$(sub_issue_context "${repo}" "${num}" "${tree}" "${base}")${LINKED_CONTEXT}${carry_on}"
+${issue}$(sub_issue_context "${repo}" "${num}" "${tree}" "${base}")${LINKED_CONTEXT}${carry_on}$(impeccable_instructions "${dir}")"
   handle_result "${repo}" "${num}" "${branch}" "${base}"
 }
 
@@ -1743,7 +1832,7 @@ Continue the task with this answer. The same rules apply, including ending with 
 
 ${RULES}
 
-$(pr_instructions "${TREE_ROOT}/$(key_for "${repo}" "${num}")" "${num}")" "${sid}"
+$(pr_instructions "${TREE_ROOT}/$(key_for "${repo}" "${num}")" "${num}")$(impeccable_instructions "${TREE_ROOT}/$(key_for "${repo}" "${num}")" follow-up)" "${sid}"
   handle_result "${repo}" "${num}" "${branch}" "${base}"
   return 0
 }
@@ -2214,6 +2303,10 @@ Check where you had got to (git status, git log) and carry on from there; don't 
   fi
   CUR_KIND=pr; CUR_STATE_FILE="${sf}"; CUR_FIX_BEFORE="${before}"
 
+  # Only your own feedback can call for design work; a failing check or a conflict doesn't
+  local design=""
+  [[ -n "${feedback}" ]] && design=$(impeccable_instructions "${dir}" follow-up)
+
   event fix_round "PR #${pr}: fix round ${rounds} for:$([[ -n "${feedback}" ]] && echo " review feedback")$([[ "${ci_round}" == "true" ]] && echo " failing checks")$([[ "${new_conflict}" != "${conflict_sha}" ]] && echo " merge conflict")"
   # Progress and results go where the request came from: the issue for comments made there, the PR for
   # PR comments/reviews, failing checks and conflicts (both if both)
@@ -2238,7 +2331,7 @@ For review feedback: make the requested changes. If a comment is a question, ans
 Your final message is posted on the PR, so summarize what you changed in this round.
 Use STATUS: QUESTION only if you need an answer from the reviewer before you can continue.
 
-${RULES}" "${sid}" "" "${targets[1]:-}"
+${RULES}${design}" "${sid}" "" "${targets[1]:-}"
   finish_run "${repo}" "${targets[0]}" "${dir}"
   if (( STOP_REQUESTED )); then stop_issue "${repo}" "${num}"; return 0; fi
 
@@ -2372,7 +2465,7 @@ advance_sequence() { # state-file tree-json
   update_state "${sf}" --argjson cur "${next}" '.current = $cur | .notified = null'
 }
 
-# Labels a sub-issue for a worker, carrying over the parent's model, effort, review and auto-merge choices
+# Labels a sub-issue for a worker, carrying over the parent's model, effort, review, auto-merge and Impeccable choices
 queue_sub() { # repo parent-num sub-num tree-json
   local repo=$1 num=$2 sub=$3 tree=$4 labels plabels pos total add=("${TRIGGER_LABEL}") remove=() args=() l
   labels=$(jq -c --arg repo "${repo}" --argjson n "${sub}" 'first(.subs[] | select(.repo == $repo and .number == $n)) | .labels' <<<"${tree}")
@@ -2381,7 +2474,7 @@ queue_sub() { # repo parent-num sub-num tree-json
     return
   fi
   plabels=$(gh issue view "${num}" --repo "${repo}" --json labels --jq '[.labels[].name]' 2>/dev/null) || plabels='[]'
-  for l in $(jq -r '.[] | select(startswith("model:") or startswith("effort:") or . == "claude-review" or . == "claude-automerge")' <<<"${plabels}"); do
+  for l in $(jq -r '.[] | select(startswith("model:") or startswith("effort:") or . == "claude-review" or . == "claude-automerge" or . == "impeccable" or startswith("impeccable:"))' <<<"${plabels}"); do
     jq -e --arg p "${l%%:*}:" --arg l "${l}" 'any(.[]; . == $l or (($l | contains(":")) and startswith($p)))' <<<"${labels}" >/dev/null || add+=("${l}")
   done
   for l in claude-failed claude-stopped; do
@@ -2458,6 +2551,7 @@ clean_docker
 set_status starting
 event worker_start "Worker ${WORKER} started (claude $(claude --version 2>/dev/null | head -n1)), watching issues assigned to ${ASSIGNEE} in: ${REPOS}"
 
+setup_impeccable
 adopt_local_state
 
 # Recover from a restart mid-task: anything still claude-wip that this worker holds is no longer running.
