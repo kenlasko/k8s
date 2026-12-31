@@ -1,4 +1,5 @@
-# Claude worker image: Claude Code + Trail-code + gh + Node/Python toolchains + Kubernetes tooling + Docker CLI.
+# Claude worker image: Claude Code + Trail-code + Impeccable's engine + Chromium + gh + Node/Python toolchains +
+# Kubernetes tooling + Docker CLI.
 # Build and push to the local registry with ./build-push.sh (--roll to restart the workers too)
 FROM node:24-bookworm-slim
 
@@ -17,6 +18,11 @@ ARG KUSTOMIZE_VERSION=v5.8.3
 ARG YQ_VERSION=v4.55.1
 # renovate: datasource=github-releases depName=siderolabs/talos
 ARG TALOSCTL_VERSION=v1.15.0
+# Impeccable's engine. Not tracked by Renovate: it has to match the skill checked in to the watched repo
+# (.claude/skills/impeccable/scripts/VERSION, with the linux-x64 checksum in engine-checksums.txt next to it).
+# If they differ, the skill ignores this one and downloads its own.
+ARG IMPECCABLE_ENGINE_VERSION=0.1.56
+ARG IMPECCABLE_ENGINE_SHA256=b0e021ff30bc3d5d7547c1306a09a7ca20dd8fe4bab3c73b38943167cf98f839
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -33,6 +39,23 @@ RUN curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERS
  && curl -fsSLo /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
  && curl -fsSLo /usr/local/bin/talosctl "https://github.com/siderolabs/talos/releases/download/${TALOSCTL_VERSION}/talosctl-linux-amd64" \
  && chmod +x /usr/local/bin/kubectl /usr/local/bin/yq /usr/local/bin/talosctl
+
+# Chromium for Impeccable's screenshots and page checks. Its own sandbox can't start in the worker container (no user
+# namespaces under the RuntimeDefault seccomp profile, no setuid without privilege escalation), so it is turned off;
+# the container is the boundary. Debian's chromium launcher reads /etc/chromium.d.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium fonts-liberation fonts-noto-color-emoji \
+ && rm -rf /var/lib/apt/lists/* \
+ && echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"' > /etc/chromium.d/no-sandbox
+
+# worker.sh links the engine into the skill's version-pinned cache in $HOME, which is on the workspace volume
+RUN dir="/opt/impeccable/bin/${IMPECCABLE_ENGINE_VERSION}" \
+ && mkdir -p "${dir}" \
+ && curl -fsSLo "${dir}/impeccable" "https://github.com/pbakaus/impeccable/releases/download/engine-v${IMPECCABLE_ENGINE_VERSION}/impeccable-linux-x64" \
+ && echo "${IMPECCABLE_ENGINE_SHA256}  ${dir}/impeccable" | sha256sum -c - \
+ && chmod 0755 "${dir}/impeccable"
+# Nobody is there to answer the telemetry question or act on an update notice
+ENV IMPECCABLE_BROWSER=/usr/bin/chromium IMPECCABLE_NO_TELEMETRY=1 IMPECCABLE_NO_UPDATE_CHECK=1
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
