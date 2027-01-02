@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-- https://github.com/adyanth/cloudflare-operator.git/config/default?ref=v0.14.0
+- https://github.com/adyanth/cloudflare-operator.git/config/default?ref=v0.14.1
 - external-secrets.yaml
 # - networkpolicy.yaml
 # Upstream config/manager stopped pinning the image as of v0.14.0, leaving the
@@ -10,7 +10,7 @@ resources:
 images:
 - name: controller
   newName: adyanth/cloudflare-operator
-  newTag: 0.14.0
+  newTag: 0.14.1
 # The upstream config/default ships its own "cloudflare-operator-system" namespace,
 # which the overlay's `namespace:` transformer renames to the target namespace.
 # Rather than ship a second Namespace object (which collides), add the
